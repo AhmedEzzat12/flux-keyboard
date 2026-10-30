@@ -169,6 +169,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
         if mode == .emojiSearch { h += 44 }
+        // Writing tools needs room for the header, chips, text and Replace without squeezing.
+        if mode == .proofread { h = max(h, stripHeight + 4 * rowHeight + 4) + 44 }
         return h
     }
 

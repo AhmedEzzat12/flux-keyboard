@@ -661,16 +661,17 @@ final class MenuPanel: UIView {
                 }
             }()
             var c = Glass.button(prominent: isOn == true)
-            c.image = Glass.symbol(symbol, size: 19)
+            c.image = Glass.symbol(symbol, size: 17)
             c.cornerStyle = .capsule
+            c.contentInsets = .zero
             c.baseForegroundColor = isOn == true ? theme.accentText : theme.stripText
             let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.onTile?(t) })
             b.tintColor = theme.accent
             b.accessibilityLabel = title
             if isOn != nil { b.accessibilityValue = isOn == true ? "On" : "Off" }
             b.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 50),
-                                         b.heightAnchor.constraint(equalToConstant: 50)])
+            NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 44),
+                                         b.heightAnchor.constraint(equalToConstant: 44)])
             let label = UILabel()
             label.text = title
             label.font = .systemFont(ofSize: 11, weight: .medium)
@@ -681,7 +682,7 @@ final class MenuPanel: UIView {
             let stack = UIStackView(arrangedSubviews: [b, label])
             stack.axis = .vertical
             stack.alignment = .center
-            stack.spacing = 5
+            stack.spacing = 3
             return stack
         }
         let tiles = MenuTile.allCases.map(tile)
@@ -699,14 +700,29 @@ final class MenuPanel: UIView {
         let grid = UIStackView(arrangedSubviews: sections)
         grid.axis = .vertical
         grid.alignment = .fill
-        grid.spacing = 12
+        grid.spacing = 8
         grid.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(grid)
+        // Scrolls when the keyboard is short (no number row, landscape, smaller height setting).
+        let scroll = UIScrollView()
+        scroll.showsVerticalScrollIndicator = false
+        scroll.alwaysBounceVertical = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(grid)
+        addSubview(scroll)
         NSLayoutConstraint.activate([
-            grid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            grid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            grid.centerYAnchor.constraint(equalTo: centerYAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            grid.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 8),
+            grid.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -8),
+            grid.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            grid.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -8),
         ])
+        // Centre the grid when it fits.
+        let center = grid.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor)
+        center.priority = .defaultLow
+        center.isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -873,7 +889,10 @@ final class ProofreadPanel: UIView {
         // Chips: Proofread, Friendly, Professional, Shorter, Longer, Emojify.
         let taskScroll = UIScrollView()
         taskScroll.showsHorizontalScrollIndicator = false
+        // Don't clip the glass chips' edges; the panel is full width so nothing leaks visibly.
+        taskScroll.clipsToBounds = false
         taskBar.spacing = 6
+        taskBar.alignment = .center
         taskBar.translatesAutoresizingMaskIntoConstraints = false
         taskScroll.addSubview(taskBar)
         for t in WritingTask.allCases {
@@ -910,8 +929,8 @@ final class ProofreadPanel: UIView {
             taskScroll.topAnchor.constraint(equalTo: header.bottomAnchor),
             taskScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             taskScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            taskScroll.heightAnchor.constraint(equalToConstant: 36),
-            textView.topAnchor.constraint(equalTo: taskScroll.bottomAnchor, constant: 8),
+            taskScroll.heightAnchor.constraint(equalToConstant: 44),
+            textView.topAnchor.constraint(equalTo: taskScroll.bottomAnchor, constant: 6),
             textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             textView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             textView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
@@ -920,8 +939,8 @@ final class ProofreadPanel: UIView {
             center.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.85),
             bottom.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             bottom.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            bottom.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            bottom.heightAnchor.constraint(equalToConstant: 40),
+            bottom.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            bottom.heightAnchor.constraint(equalToConstant: 44),
         ])
     }
 
