@@ -30,3 +30,12 @@ enum Glass {
         UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight))
     }
 }
+
+extension UIScrollView {
+    /// iOS 26 blurs content near scroll view edges; inside a keyboard that just smears the controls.
+    func hideEdgeEffects() {
+        if #available(iOS 26.0, *) {
+            for effect in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { effect.isHidden = true }
+        }
+    }
+}

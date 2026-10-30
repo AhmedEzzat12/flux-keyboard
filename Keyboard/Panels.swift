@@ -116,6 +116,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         collection.register(HeaderView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
                             withReuseIdentifier: "header")
         collection.showsVerticalScrollIndicator = false
+        collection.hideEdgeEffects()
         collection.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:))))
 
         // Bottom bar: ABC, categories, delete
@@ -390,6 +391,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
         collection.dataSource = self
         collection.delegate = self
         collection.register(ClipCell.self, forCellWithReuseIdentifier: "clip")
+        collection.hideEdgeEffects()
 
         empty.numberOfLines = 0
         empty.textAlignment = .center
@@ -706,6 +708,7 @@ final class MenuPanel: UIView {
         let scroll = UIScrollView()
         scroll.showsVerticalScrollIndicator = false
         scroll.alwaysBounceVertical = false
+        scroll.hideEdgeEffects()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(grid)
         addSubview(scroll)
@@ -751,6 +754,7 @@ final class ThemePanel: UIView {
 
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
+        scroll.hideEdgeEffects()
         let row = UIStackView()
         row.spacing = 10
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -828,12 +832,14 @@ final class ThemePanel: UIView {
 // MARK: - Proofread
 
 /// Shows the corrected text with changes highlighted, and replaces the original on confirm.
+/// The keyboard is already a glass surface, so controls inside use plain fills (no glass on glass).
 final class ProofreadPanel: UIView {
     var onBack: (() -> Void)?
     var onReplace: (() -> Void)?
     var onSelectTask: ((WritingTask) -> Void)?
 
     private let theme: KeyboardTheme
+    private let scope: String
     private let taskBar = UIStackView()
     private var taskButtons: [WritingTask: UIButton] = [:]
     private(set) var selectedTask: WritingTask
@@ -842,23 +848,45 @@ final class ProofreadPanel: UIView {
     private let statusLabel = UILabel()
     private let engineLabel = UILabel()
     private let replaceButton: UIButton
-    private let header: PanelHeader
 
     init(theme: KeyboardTheme, scope: String, task: WritingTask) {
         self.theme = theme
+        self.scope = scope
         self.selectedTask = task
-        var replace = Glass.button(prominent: true)
+        var replace = UIButton.Configuration.filled()
         replace.title = "Replace"
         replace.image = Glass.symbol("checkmark", size: 13, weight: .semibold)
         replace.imagePadding = 5
-        replace.buttonSize = .medium
+        replace.cornerStyle = .capsule
+        replace.baseBackgroundColor = theme.accent
+        replace.baseForegroundColor = theme.accentText
+        replace.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 18)
         replaceButton = UIButton(configuration: replace)
-        header = PanelHeader(title: "Writing tools", theme: theme) {}
         super.init(frame: .zero)
-        header.backButton.addAction(UIAction { [weak self] _ in self?.onBack?() }, for: .touchUpInside)
-        replaceButton.tintColor = theme.accent
         replaceButton.isEnabled = false
         replaceButton.addAction(UIAction { [weak self] _ in self?.onReplace?() }, for: .touchUpInside)
+
+        // Top row: back, then the style chips.
+        var back = UIButton.Configuration.plain()
+        back.image = Glass.symbol("chevron.backward", size: 17, weight: .semibold)
+        back.baseForegroundColor = theme.stripText
+        let backButton = UIButton(configuration: back, primaryAction: UIAction { [weak self] _ in self?.onBack?() })
+        backButton.accessibilityLabel = "Back"
+
+        let taskScroll = UIScrollView()
+        taskScroll.showsHorizontalScrollIndicator = false
+        taskScroll.hideEdgeEffects()
+        taskBar.spacing = 6
+        taskBar.alignment = .center
+        taskBar.translatesAutoresizingMaskIntoConstraints = false
+        taskScroll.addSubview(taskBar)
+        for t in WritingTask.allCases {
+            let b = UIButton(configuration: .plain())
+            b.addAction(UIAction { [weak self] _ in self?.select(t) }, for: .touchUpInside)
+            taskButtons[t] = b
+            taskBar.addArrangedSubview(b)
+        }
+        refreshChips()
 
         textView.isEditable = false
         textView.backgroundColor = theme.key
@@ -886,51 +914,28 @@ final class ProofreadPanel: UIView {
         center.spacing = 8
         center.alignment = .center
 
-        // Chips: Proofread, Friendly, Professional, Shorter, Longer, Emojify.
-        let taskScroll = UIScrollView()
-        taskScroll.showsHorizontalScrollIndicator = false
-        // Don't clip the glass chips' edges; the panel is full width so nothing leaks visibly.
-        taskScroll.clipsToBounds = false
-        taskBar.spacing = 6
-        taskBar.alignment = .center
-        taskBar.translatesAutoresizingMaskIntoConstraints = false
-        taskScroll.addSubview(taskBar)
-        for t in WritingTask.allCases {
-            let b = UIButton(configuration: Glass.button())
-            b.addAction(UIAction { [weak self] _ in self?.select(t) }, for: .touchUpInside)
-            taskButtons[t] = b
-            taskBar.addArrangedSubview(b)
-        }
-        NSLayoutConstraint.activate([
-            taskBar.leadingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.leadingAnchor, constant: 8),
-            taskBar.trailingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.trailingAnchor, constant: -8),
-            taskBar.topAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.topAnchor),
-            taskBar.bottomAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.bottomAnchor),
-            taskBar.heightAnchor.constraint(equalTo: taskScroll.frameLayoutGuide.heightAnchor),
-        ])
-        let scopeLabel = UILabel()
-        scopeLabel.text = scope.capitalized
-        scopeLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        scopeLabel.textColor = theme.stripText.withAlphaComponent(0.55)
-        header.accessoryContainer.addArrangedSubview(scopeLabel)
-
         let bottom = UIStackView(arrangedSubviews: [engineLabel, UIView(), replaceButton])
         bottom.alignment = .center
         bottom.spacing = 8
 
-        for v in [header, taskScroll, textView, center, bottom] as [UIView] {
+        for v in [backButton, taskScroll, textView, center, bottom] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: topAnchor),
-            header.leadingAnchor.constraint(equalTo: leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: trailingAnchor),
-            taskScroll.topAnchor.constraint(equalTo: header.bottomAnchor),
-            taskScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            backButton.centerYAnchor.constraint(equalTo: taskScroll.centerYAnchor),
+            backButton.widthAnchor.constraint(equalToConstant: 40),
+            taskScroll.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            taskScroll.leadingAnchor.constraint(equalTo: backButton.trailingAnchor),
             taskScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            taskScroll.heightAnchor.constraint(equalToConstant: 44),
-            textView.topAnchor.constraint(equalTo: taskScroll.bottomAnchor, constant: 6),
+            taskScroll.heightAnchor.constraint(equalToConstant: 40),
+            taskBar.leadingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.leadingAnchor),
+            taskBar.trailingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.trailingAnchor, constant: -8),
+            taskBar.topAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.topAnchor),
+            taskBar.bottomAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.bottomAnchor),
+            taskBar.heightAnchor.constraint(equalTo: taskScroll.frameLayoutGuide.heightAnchor),
+            textView.topAnchor.constraint(equalTo: taskScroll.bottomAnchor, constant: 8),
             textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             textView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             textView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
@@ -938,8 +943,8 @@ final class ProofreadPanel: UIView {
             center.centerYAnchor.constraint(equalTo: textView.centerYAnchor),
             center.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.85),
             bottom.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            bottom.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            bottom.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            bottom.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            bottom.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             bottom.heightAnchor.constraint(equalToConstant: 44),
         ])
     }
@@ -953,27 +958,24 @@ final class ProofreadPanel: UIView {
         onSelectTask?(task)
     }
 
+    /// Key-coloured capsules; the selected one takes the accent colour.
     private func refreshChips() {
         for (t, b) in taskButtons {
             let on = t == selectedTask
-            var c = Glass.button(prominent: on)
+            var c = UIButton.Configuration.filled()
             c.title = t.title
             c.image = Glass.symbol(t.symbol, size: 12, weight: .medium)
-            c.imagePadding = 4
-            c.buttonSize = .small
-            c.baseForegroundColor = on ? .white : theme.stripText
+            c.imagePadding = 5
+            c.cornerStyle = .capsule
+            c.baseBackgroundColor = on ? theme.accent : theme.key
+            c.baseForegroundColor = on ? theme.accentText : theme.keyText
+            c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 13)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-                var a = $0; a.font = .systemFont(ofSize: 13, weight: .medium); return a
+                var a = $0; a.font = .systemFont(ofSize: 14, weight: .medium); return a
             }
             b.configuration = c
-            b.tintColor = theme.accent
             b.accessibilityTraits = on ? [.button, .selected] : .button
         }
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        refreshChips()
     }
 
     func showLoading(_ message: String, engine: ProofreadEngine) {
@@ -981,7 +983,7 @@ final class ProofreadPanel: UIView {
         spinner.startAnimating()
         statusLabel.text = message
         statusLabel.isHidden = false
-        setEngine(engine)
+        engineLabel.text = "\(scopeTitle) · \(engine.title)"
         replaceButton.isEnabled = false
     }
 
@@ -993,9 +995,11 @@ final class ProofreadPanel: UIView {
         replaceButton.isEnabled = false
     }
 
+    private var scopeTitle: String { scope.prefix(1).uppercased() + scope.dropFirst() }
+
     func show(_ result: ProofreadResult, rtl: Bool, partial: Bool) {
         spinner.stopAnimating()
-        setEngine(result.engine)
+        engineLabel.text = "\(scopeTitle) · \(result.engine.title)"
         guard result.hasChanges else {
             showMessage(result.task == .proofread ? "Looks good. No changes needed." : "No changes for this style.")
             return
@@ -1021,9 +1025,5 @@ final class ProofreadPanel: UIView {
         replaceButton.isEnabled = true
         let summary = isProofread ? (changes.count == 1 ? "1 fix" : "\(changes.count) fixes") : result.task.title
         engineLabel.text = "\(summary) · \(result.engine.title)" + (partial ? " · visible text only" : "")
-    }
-
-    private func setEngine(_ engine: ProofreadEngine) {
-        engineLabel.text = engine.title
     }
 }

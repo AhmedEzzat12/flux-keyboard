@@ -228,8 +228,10 @@ enum Proofreader {
             Set(s.lowercased().split { !$0.isLetter }.filter { $0.count >= 4 }.map { String($0.prefix(4)) })
         }
         let key = stems(input)
-        guard key.count >= 2 else { return true }
-        return Double(key.intersection(stems(output)).count) / Double(key.count) >= fraction
+        guard !key.isEmpty else { return true }
+        // Always keep at least one key word, so "thanks" can't become "You're welcome!".
+        let kept = key.intersection(stems(output)).count
+        return kept >= 1 && Double(kept) / Double(key.count) >= fraction
     }
 
     /// Adds an emoji after words that have one in the keyword index.
