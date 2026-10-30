@@ -26,6 +26,7 @@
 		86BBB03B61E3148D309DBDA0 /* ClipboardIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E56A1FC0750671A1110FEE /* ClipboardIntent.swift */; };
 		8FF3880A9409F64BD444712B /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23765392CC6FC47F92AD1FC /* Theme.swift */; };
 		990CFBBF60B8F09F3C2E3B32 /* EmojiData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4EFB24E5DF507A6F299471 /* EmojiData.swift */; };
+		9B6D64BEF12BAC6D93F6E018 /* SettingsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94FA35B44827847561B9898F /* SettingsSync.swift */; };
 		B2B9FDF659A71C0EE3D4ADFF /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E1ECCFF4510FB7B1F0077C2 /* KeyboardView.swift */; };
 		B82557ED166F90E5A16A45F3 /* Lexicon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADC19CD09DFCF2DCA9F97AF /* Lexicon.swift */; };
 		BB35952503CDD1EC8934D728 /* Bigrams.swift in Sources */ = {isa = PBXBuildFile; fileRef = D42665E8F5A4C8B1545E182E /* Bigrams.swift */; };
@@ -33,6 +34,7 @@
 		CB47B7739580032A3669F1B7 /* ArabicData.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D594EDB9C47D618D954115 /* ArabicData.swift */; };
 		E2084AF32DCA709C3395BE60 /* SharedStores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3508BB92DBE587983F1A8DF3 /* SharedStores.swift */; };
 		E3DDA5DB0D6D0AB48A6B0CA3 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 578792CE98D1B4B669DD8374 /* Layout.swift */; };
+		E61854A8E2FB6171BCAD012B /* SettingsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94FA35B44827847561B9898F /* SettingsSync.swift */; };
 		EAF1DD12108525BAA44DFA45 /* SharedStores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3508BB92DBE587983F1A8DF3 /* SharedStores.swift */; };
 /* End PBXBuildFile section */
 
@@ -79,6 +81,7 @@
 		6F4EFB24E5DF507A6F299471 /* EmojiData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiData.swift; sourceTree = "<group>"; };
 		7A504DDCA92A0811E06A1F96 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
 		88DD4752D398735A87D6EB04 /* KeyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyView.swift; sourceTree = "<group>"; };
+		94FA35B44827847561B9898F /* SettingsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSync.swift; sourceTree = "<group>"; };
 		9C20EBDF5A83A09E87DB25FF /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
 		A23765392CC6FC47F92AD1FC /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		AD27CAC97B0819536CB22223 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -140,6 +143,7 @@
 		71C80A3C9118A706E7A92687 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				94FA35B44827847561B9898F /* SettingsSync.swift */,
 				00E42C145127032F74DAE190 /* SharedSettings.swift */,
 				3508BB92DBE587983F1A8DF3 /* SharedStores.swift */,
 				A23765392CC6FC47F92AD1FC /* Theme.swift */,
@@ -274,6 +278,7 @@
 				B82557ED166F90E5A16A45F3 /* Lexicon.swift in Sources */,
 				029FC9C0140EF8E69597A5C0 /* Panels.swift in Sources */,
 				C4D723431EF55FA49A9B5B38 /* Proofreader.swift in Sources */,
+				9B6D64BEF12BAC6D93F6E018 /* SettingsSync.swift in Sources */,
 				2EC5F06CA07CAF056B5235B5 /* SharedSettings.swift in Sources */,
 				EAF1DD12108525BAA44DFA45 /* SharedStores.swift in Sources */,
 				5EA00EED4D037615E1334329 /* SuggestionStrip.swift in Sources */,
@@ -290,6 +295,7 @@
 				70E2BD0AD90EF59BE13F10E3 /* ContentView.swift in Sources */,
 				6ADC2228123EA65C9D7AF277 /* DictionaryViews.swift in Sources */,
 				2E1724A65268A9F6454B8386 /* FluxKeyboardApp.swift in Sources */,
+				E61854A8E2FB6171BCAD012B /* SettingsSync.swift in Sources */,
 				4F9933BFAD415AAC9120F161 /* SharedSettings.swift in Sources */,
 				E2084AF32DCA709C3395BE60 /* SharedStores.swift in Sources */,
 				8FF3880A9409F64BD444712B /* Theme.swift in Sources */,

@@ -219,5 +219,6 @@ struct KeyboardSettings {
 
     static func set(_ value: Any?, for key: String) {
         AppGroup.defaults.set(value, forKey: key)
+        SettingsSync.publish()
     }
 }

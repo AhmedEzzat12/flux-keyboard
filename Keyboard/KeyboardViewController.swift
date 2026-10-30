@@ -92,6 +92,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // Without an App Group (free developer accounts), pick up changes made in the app.
+        if hasFullAccess { SettingsSync.pull() }
         settings = KeyboardSettings.load()
         for lex in [Lexicon.shared, Lexicon.arabic] {
             lex.blockOffensive = settings.blockOffensive

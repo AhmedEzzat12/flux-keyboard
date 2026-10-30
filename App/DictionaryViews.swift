@@ -89,6 +89,7 @@ struct DictionaryView: View {
     private func save() {
         SharedFile.save(entries.sorted { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending },
                         to: SharedFile.personal)
+        SettingsSync.publish()
         load()
     }
 }
