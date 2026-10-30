@@ -177,12 +177,12 @@ struct ClipboardSettingsView: View {
                     Button {
                         showAutomationHelp = true
                     } label: {
-                        Label("Everywhere else, with a Shortcuts automation", systemImage: "square.2.layers.3d")
+                        Label("Anywhere else: double-tap the back of your iPhone", systemImage: "hand.tap")
                     }
                 } header: {
                     Text("When copies are saved")
                 } footer: {
-                    Text("iOS only lets keyboards run while they're on screen. The automation catches the rest.")
+                    Text("iOS only lets keyboards run while they're on screen. Back Tap saves a copy from any app in one gesture.")
                 }
 
                 Section {
@@ -258,30 +258,43 @@ struct ClipboardSettingsView: View {
     }
 }
 
-/// Steps for a personal automation that saves the clipboard whenever you leave an app.
+/// One-time setup so a double-tap on the back of the iPhone saves the clipboard from any app.
 struct ClipboardAutomationHelp: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
             Section {
-                Text("This saves what you copied each time you leave an app, without opening Flux.")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Copy anything, then double-tap the back of your iPhone.", systemImage: "hand.tap.fill")
+                        .font(.headline)
+                    Text("Works in every app and needs no list of apps. Set it up once.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
             }
-            Section("Set it up once") {
-                step(1, "Open **Shortcuts** and go to **Automation**")
-                step(2, "Tap **+** › **App**, choose the apps you copy from (or all), and select **Is Closed**")
-                step(3, "Choose **Run Immediately**")
-                step(4, "Add **Get Clipboard**, then **Save to Flux Clipboard** and set Content to **Clipboard**")
+            Section("1 · Make the shortcut") {
+                step(1, "Open **Shortcuts** and tap **+**")
+                step(2, "Add **Get Clipboard**")
+                step(3, "Add **Save to Flux Clipboard**, and set Content to **Clipboard**")
+                step(4, "Name it **Save Clipboard** and tap Done")
+            }
+            Section("2 · Put it on Back Tap") {
+                step(1, "Settings › Accessibility › Touch › **Back Tap**")
+                step(2, "Choose **Double Tap**, then **Save Clipboard** under Shortcuts")
             }
             Section {
-                Text("You can also run **Save Clipboard** from Siri, Spotlight, Back Tap or the Action button.")
+                Label("Action button: Settings › Action Button › Shortcut › Save Clipboard", systemImage: "button.vertical.right.press")
+                Label("Siri: “Save clipboard to Flux Keyboard”", systemImage: "mic")
+            } header: {
+                Text("Other ways to run it")
             } footer: {
-                Text("To avoid the “Allow Paste” prompt, go to Settings › Flux Keyboard › Paste from Other Apps › Allow.")
+                Text("If iOS asks to allow pasting each time, go to Settings › Apps › Shortcuts › Paste from Other Apps › Allow.")
             }
             Section {
                 Button {
-                    if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
+                    if let url = URL(string: "shortcuts://create-shortcut") { UIApplication.shared.open(url) }
                 } label: {
                     Text("Open Shortcuts").frame(maxWidth: .infinity)
                 }
@@ -291,7 +304,7 @@ struct ClipboardAutomationHelp: View {
                 .listRowInsets(EdgeInsets())
             }
         }
-        .navigationTitle("Save Everywhere")
+        .navigationTitle("Save from Any App")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

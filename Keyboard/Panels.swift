@@ -332,7 +332,13 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             toneMark.isHidden = !hasTones
         }
         override var isHighlighted: Bool {
-            didSet { contentView.alpha = isHighlighted ? 0.5 : 1 }
+            didSet {
+                let pressed = isHighlighted
+                Motion.spring(pressed ? 0.12 : 0.3, damping: pressed ? 1 : 0.55) {
+                    self.contentView.transform = pressed && Motion.enabled ? CGAffineTransform(scaleX: 0.82, y: 0.82) : .identity
+                    self.contentView.alpha = pressed && !Motion.enabled ? 0.5 : 1
+                }
+            }
         }
     }
 
@@ -638,6 +644,22 @@ enum MenuTile: CaseIterable {
 /// Control Center-style grid of round glass buttons.
 final class MenuPanel: UIView {
     var onTile: ((MenuTile) -> Void)?
+    private var tileViews: [UIView] = []
+    private var animatedIn = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, !animatedIn, Motion.enabled else { return }
+        animatedIn = true
+        for (i, tile) in tileViews.enumerated() {
+            tile.alpha = 0
+            tile.transform = CGAffineTransform(scaleX: 0.8, y: 0.8)
+            Motion.spring(0.36, damping: 0.7, delay: Double(i) * 0.012) {
+                tile.alpha = 1
+                tile.transform = .identity
+            }
+        }
+    }
     var onFullAccess: (() -> Void)?
 
     init(theme: KeyboardTheme, settings: KeyboardSettings, language: KeyboardLanguage, hasFullAccess: Bool) {
@@ -688,6 +710,7 @@ final class MenuPanel: UIView {
             return stack
         }
         let tiles = MenuTile.allCases.map(tile)
+        tileViews = tiles
         let perRow = 6
         let rows = stride(from: 0, to: tiles.count, by: perRow).map { i -> UIStackView in
             var views = Array(tiles[i..<min(i + perRow, tiles.count)])
@@ -1018,6 +1041,12 @@ final class ProofreadPanel: UIView {
                 .font: UIFont.systemFont(ofSize: 16, weight: .semibold),
                 .underlineStyle: NSUnderlineStyle.single.rawValue,
             ], range: range)
+        }
+        if Motion.enabled {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.2
+            textView.layer.add(fade, forKey: "fade")
         }
         textView.attributedText = text
         textView.isHidden = false

@@ -4,6 +4,7 @@ struct ContentView: View {
     @State private var tryText = ""
     @State private var path = NavigationPath()
     @State private var showFullAccess = false
+    @State private var showPastePermission = false
     @AppStorage("fullAccessHintDismissed") private var hintDismissed = false
     @FocusState private var tryFocused: Bool
     @StateObject private var status = SetupStatus()
@@ -64,6 +65,9 @@ struct ContentView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .sheet(isPresented: $showPastePermission) {
+                PastePermissionSheet().presentationDetents([.medium])
+            }
             .sheet(isPresented: $showFullAccess) {
                 NavigationStack { FullAccessView(status: status) }
                     .presentationDetents([.large])
@@ -72,6 +76,7 @@ struct ContentView: View {
         .onOpenURL { url in
             switch url.host {
             case "fullaccess": showFullAccess = true
+            case "pastepermission": showPastePermission = true
             default: path = NavigationPath([Route.preferences])
             }
         }
@@ -238,6 +243,40 @@ struct FullAccessView: View {
     }
 }
 
+/// Explains the one setting that lets Flux read what you copy.
+struct PastePermissionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "doc.on.clipboard")
+                .font(.system(size: 36, weight: .medium))
+                .foregroundStyle(.tint)
+                .frame(width: 72, height: 72)
+                .glassBackground(cornerRadius: 36)
+            Text("Paste what you copy").font(.title2.weight(.bold))
+            Text("iOS hides the clipboard from Flux until you allow it. Then the last thing you copy shows above the keys, ready to paste.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Label("Settings › Flux Keyboard › Paste from Other Apps › **Allow**", systemImage: "gearshape")
+                .font(.footnote)
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                dismiss()
+            } label: {
+                Text("Open Settings").frame(maxWidth: .infinity)
+            }
+            .prominentGlassButton()
+            .controlSize(.large)
+        }
+        .padding(24)
+    }
+}
+
 // MARK: - Languages
 
 struct LanguagesView: View {
@@ -318,6 +357,7 @@ struct PreferencesView: View {
     @AppStorage(SettingKey.symbolHints, store: AppGroup.defaults) private var symbolHints = true
     @AppStorage(SettingKey.keyPopup, store: AppGroup.defaults) private var keyPopup = true
     @AppStorage(SettingKey.sound, store: AppGroup.defaults) private var sound = false
+    @AppStorage(SettingKey.animations, store: AppGroup.defaults) private var animations = true
     @AppStorage(SettingKey.haptics, store: AppGroup.defaults) private var haptics = true
     @AppStorage(SettingKey.hapticStrength, store: AppGroup.defaults) private var hapticStrength = 0
     @AppStorage(SettingKey.longPressDelay, store: AppGroup.defaults) private var longPressDelay = 0.3
@@ -376,6 +416,12 @@ struct PreferencesView: View {
                 Text("Feedback")
             } footer: {
                 Text("iOS only allows haptics from keyboards that have Full Access.")
+            }
+
+            Section {
+                Toggle("Animations", isOn: $animations)
+            } footer: {
+                Text("Key presses, popups and panels animate. Always off when Reduce Motion is on.")
             }
 
             Section {

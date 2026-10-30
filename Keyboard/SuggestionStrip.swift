@@ -56,11 +56,16 @@ final class SuggestionStrip: UIView {
     private let dismissButton = UIButton(type: .system)
     private var theme: KeyboardTheme
     private var current: [StripSuggestion] = []
-    /// The last copied item, offered as a one-tap paste chip.
-    var recentClipTitle: String?
-    var recentClipIsImage = false
+    /// The last copied item, offered as a one-tap paste chip (like the iOS keyboard).
+    enum ClipChip {
+        case preview(String, isImage: Bool)   // We could read it: show its text.
+        case secure(String)                   // iOS blocked reading it (Paste from Other Apps isn't Allow).
+    }
+    var clipChip: ClipChip?
+    var onClipPermission: (() -> Void)?
     var showsFullAccessChip = false
     private(set) var lastConfirmWord: String?
+    private var lastKind = ""
     var menuExpanded = false { didSet { updateMenuIcon() } }
 
     init(theme: KeyboardTheme) {
@@ -78,6 +83,7 @@ final class SuggestionStrip: UIView {
         content.axis = .horizontal
         content.alignment = .center
         addSubview(content)
+
         updateMenuIcon()
         apply(theme: theme)
     }
@@ -106,6 +112,21 @@ final class SuggestionStrip: UIView {
     }
 
     func show(_ value: StripContent) {
+        let kind: String
+        switch value {
+        case .toolbar: kind = "toolbar"
+        case .suggestions: kind = "suggestions"
+        case .message: kind = "message"
+        case .confirmRemove: kind = "confirm"
+        }
+        if kind != lastKind, Motion.enabled, window != nil {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.16
+            content.layer.add(fade, forKey: "fade")
+            dismissButton.layer.add(fade, forKey: "fade")
+        }
+        lastKind = kind
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         current = []
         dismissButton.isHidden = true
@@ -118,16 +139,10 @@ final class SuggestionStrip: UIView {
             content.isLayoutMarginsRelativeArrangement = true
             content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
             do {
-                if let clip = recentClipTitle {
+                if let clip = clipChip {
                     content.distribution = .fill
-                    content.spacing = 14
-                    let c = chip(clip, symbol: recentClipIsImage ? "photo" : "doc.on.clipboard") { [weak self] in
-                        self?.onPasteChip?()
-                    }
-                    c.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
-                    content.addArrangedSubview(c)
-                    content.addArrangedSubview(UIView())
-                    for action in [ToolbarAction.proofread, .emoji, .clipboard] { content.addArrangedSubview(toolButton(action)) }
+                    content.spacing = 0
+                    content.addArrangedSubview(clipView(clip))
                 } else {
                     for action in ToolbarAction.allCases { content.addArrangedSubview(toolButton(action)) }
                 }
@@ -204,6 +219,43 @@ final class SuggestionStrip: UIView {
         b.addAction(UIAction { [weak self] _ in self?.onToolbar?(action) }, for: .touchUpInside)
         b.widthAnchor.constraint(equalToConstant: 34).isActive = true
         return b
+    }
+
+    /// iOS 27 style: the copied text fills the bar, with a hint underneath. Tap to paste.
+    private func clipView(_ clip: ClipChip) -> UIView {
+        var config = UIButton.Configuration.plain()
+        config.titleAlignment = .center
+        config.titleLineBreakMode = .byTruncatingTail
+        config.subtitleLineBreakMode = .byTruncatingTail
+        config.titlePadding = 1
+        config.baseForegroundColor = theme.stripText
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var a = $0; a.font = .systemFont(ofSize: 16, weight: .regular); return a
+        }
+        config.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [theme] in
+            var a = $0
+            a.font = .systemFont(ofSize: 12)
+            a.foregroundColor = theme.stripText.withAlphaComponent(0.55)
+            return a
+        }
+        let action: UIAction
+        switch clip {
+        case .preview(let text, let isImage):
+            let flat = text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            config.title = isImage ? "Copied image" : flat
+            config.subtitle = isImage ? "Tap to copy it back" : "Tap to paste"
+            if isImage { config.image = Glass.symbol("photo", size: 14); config.imagePadding = 6 }
+            action = UIAction { [weak self] _ in self?.onPasteChip?() }
+        case .secure(let kind):
+            config.title = kind
+            config.subtitle = "Tap to allow pasting"
+            config.image = Glass.symbol("doc.on.clipboard", size: 14)
+            config.imagePadding = 6
+            action = UIAction { [weak self] _ in self?.onClipPermission?() }
+        }
+        let button = UIButton(configuration: config, primaryAction: action)
+        button.accessibilityLabel = config.title.map { "Paste " + $0 }
+        return button
     }
 
     private func chip(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {

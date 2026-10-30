@@ -26,8 +26,11 @@ struct SaveToFluxClipboardIntent: AppIntent {
                 ClipboardStore.add(text)
             }
         } else {
-            // No input: read the clipboard directly (works when Shortcuts runs us in the foreground).
-            await MainActor.run { _ = ClipboardStore.captureIfChanged() }
+            // No input: read the clipboard directly. iOS only allows this when Flux may paste from other apps.
+            let saved = await MainActor.run { ClipboardStore.captureIfChanged() }
+            if saved == nil {
+                throw $content.needsValueError("Add “Get Clipboard” before this action and set Content to Clipboard.")
+            }
         }
         return .result()
     }

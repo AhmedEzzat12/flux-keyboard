@@ -39,3 +39,20 @@ extension UIScrollView {
         }
     }
 }
+
+/// Whether keyboard animations run: the user's setting, and never with Reduce Motion.
+enum Motion {
+    static var enabled = true
+
+    static func update(setting: Bool) {
+        enabled = setting && !UIAccessibility.isReduceMotionEnabled
+    }
+
+    /// Runs `changes` with a short spring when motion is on, instantly otherwise.
+    static func spring(_ duration: TimeInterval = 0.28, damping: CGFloat = 0.82, delay: TimeInterval = 0,
+                       _ changes: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+        guard enabled else { changes(); completion?(true); return }
+        UIView.animate(withDuration: duration, delay: delay, usingSpringWithDamping: damping, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction, .beginFromCurrentState], animations: changes, completion: completion)
+    }
+}

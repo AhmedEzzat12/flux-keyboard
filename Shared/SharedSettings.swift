@@ -56,6 +56,7 @@ enum SettingKey {
     /// Hours to keep unpinned clipboard items; 0 means keep until the item limit.
     static let clipboardRetention = "clipboardRetention"
     static let numberRowSize = "numberRowSize"
+    static let animations = "animations"
 }
 
 enum NumberRowSize: String, CaseIterable, Identifiable {
@@ -134,6 +135,7 @@ struct KeyboardSettings {
     var languages: [KeyboardLanguage]
     var arabicDigits: Bool
     var numberRowSize: NumberRowSize
+    var animations: Bool
 
     static let defaultValues: [String: Any] = [
         SettingKey.theme: ThemeID.system.rawValue,
@@ -168,6 +170,7 @@ struct KeyboardSettings {
         SettingKey.arabicDigits: true,
         SettingKey.clipboardRetention: 168,
         SettingKey.numberRowSize: NumberRowSize.compact.rawValue,
+        SettingKey.animations: true,
     ]
 
     static func registerDefaults() {
@@ -208,7 +211,8 @@ struct KeyboardSettings {
             blockOffensive: d.bool(forKey: SettingKey.blockOffensive),
             languages: Self.parseLanguages(d.string(forKey: SettingKey.languages)),
             arabicDigits: d.bool(forKey: SettingKey.arabicDigits),
-            numberRowSize: NumberRowSize(rawValue: d.string(forKey: SettingKey.numberRowSize) ?? "") ?? .compact
+            numberRowSize: NumberRowSize(rawValue: d.string(forKey: SettingKey.numberRowSize) ?? "") ?? .compact,
+            animations: d.bool(forKey: SettingKey.animations)
         )
     }
 

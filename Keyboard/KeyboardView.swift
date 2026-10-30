@@ -462,6 +462,14 @@ final class KeyboardView: UIView {
         let preview = KeyPreviewView(text: text, keyFrame: capFrame, theme: theme, maxTop: container.bounds.minY)
         container.addSubview(preview)
         track.preview = preview
+        if Motion.enabled {
+            preview.alpha = 0
+            preview.transform = CGAffineTransform(translationX: 0, y: 6).scaledBy(x: 0.9, y: 0.9)
+            UIView.animate(withDuration: 0.09, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                preview.alpha = 1
+                preview.transform = .identity
+            }
+        }
     }
 
     private func showAlternates(_ track: TouchTrack) {
@@ -473,14 +481,26 @@ final class KeyboardView: UIView {
                                  bounds: container.bounds)
         container.addSubview(alt)
         track.alternates = alt
+        if Motion.enabled {
+            alt.alpha = 0
+            alt.transform = CGAffineTransform(translationX: 0, y: 10).scaledBy(x: 0.88, y: 0.88)
+            Motion.spring(0.3, damping: 0.72) {
+                alt.alpha = 1
+                alt.transform = .identity
+            }
+        }
         track.mode = .alternates
         delegate?.keyboardView(self, didEmit: .keyDown(track.key))
     }
 
     private func hidePopups(_ track: TouchTrack) {
-        track.preview?.removeFromSuperview()
+        for popup in [track.preview, track.alternates].compactMap({ $0 }) {
+            guard Motion.enabled else { popup.removeFromSuperview(); continue }
+            UIView.animate(withDuration: 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                popup.alpha = 0
+            } completion: { _ in popup.removeFromSuperview() }
+        }
         track.preview = nil
-        track.alternates?.removeFromSuperview()
         track.alternates = nil
     }
 

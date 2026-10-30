@@ -49,6 +49,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var writingSource: (text: String, complete: Bool)?
     private var writingCache: [WritingTask: ProofreadResult] = [:]
     private var recentClip: (item: ClipboardItem, date: Date)?
+    private var clipChipDate: Date?
 
     // MARK: Lifecycle
 
@@ -111,6 +112,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         strip.showsFullAccessChip = !hasFullAccess
         oneHanded = settings.oneHanded
+        Motion.update(setting: settings.animations)
         mode = .keys
         page = initialPage()
         lastGlide = nil
@@ -773,6 +775,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             guard let self, let clip = self.recentClip else { return }
             self.useClip(clip.item)
         }
+        strip.onClipPermission = { [weak self] in self?.openContainerApp(path: "pastepermission") }
         strip.onFullAccessChip = { [weak self] in self?.openContainerApp(path: "fullaccess") }
     }
 
@@ -850,6 +853,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 guard let self else { return }
                 self.settings.themeID = id.rawValue
                 KeyboardSettings.set(id.rawValue, for: SettingKey.theme)
+                if Motion.enabled {
+                    let fade = CATransition()
+                    fade.type = .fade
+                    fade.duration = 0.25
+                    self.root.layer.add(fade, forKey: "theme")
+                }
                 self.applyTheme()
                 self.setMode(.themes)
             }
@@ -870,6 +879,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             panel.backgroundColor = .clear
             root.addSubview(panel)
         }
+        animateModeChange(to: newMode)
         if newMode == .keys || newMode == .menu { updateSuggestions() }
         view.setNeedsLayout()
         view.layoutIfNeeded()
@@ -961,6 +971,25 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.setMode(.keys)
             self.strip.show(.message(result.task == .proofread ? "Fixes applied" : "\(result.task.title) version applied"))
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.updateSuggestions() }
+        }
+    }
+
+    /// Panels slide up and fade in; returning to the keys fades them back in.
+    private func animateModeChange(to newMode: Mode) {
+        guard Motion.enabled else { return }
+        let incoming: [UIView]
+        switch newMode {
+        case .keys: incoming = [keyboardView, strip]
+        case .emojiSearch: incoming = [searchBar, keyboardView].compactMap { $0 }
+        default: incoming = [panel].compactMap { $0 }
+        }
+        for view in incoming {
+            view.alpha = 0
+            view.transform = CGAffineTransform(translationX: 0, y: newMode == .keys ? 6 : 14)
+            Motion.spring(0.34, damping: 0.86) {
+                view.alpha = 1
+                view.transform = .identity
+            }
         }
     }
 
@@ -1072,33 +1101,63 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Clipboard
 
-    /// Saves anything copied while the keyboard is on screen. iOS only runs keyboards while they're
-    /// visible, so this polls the clipboard's change counter (which never shows a paste prompt).
+    private static let seenCountKey = "clipSeenChangeCount"
+
+    /// Watches the clipboard while the keyboard is on screen. The change counter never shows a
+    /// paste prompt; reading the content can be refused by iOS, in which case Apple's Paste button is shown.
     private func startClipboardWatcher() {
         clipboardTimer?.invalidate()
-        guard settings.clipboard, hasFullAccess else { return }
+        guard hasFullAccess else { return }
         checkClipboard()
         clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.checkClipboard()
         }
     }
 
+    private static let noticedAtKey = "clipNoticedAt"
+    private static let usedCountKey = "clipUsedChangeCount"
+    private static let chipLifetime: TimeInterval = 180
+
     private func checkClipboard() {
-        guard let item = ClipboardStore.captureIfChanged() else { return }
-        recentClip = (item, Date())
-        refreshClipChip()
-        (panel as? ClipboardPanel)?.reload(enabled: settings.clipboard, hasFullAccess: hasFullAccess)
+        let board = UIPasteboard.general
+        let defaults = UserDefaults.standard
+        let count = board.changeCount
+        let now = Date().timeIntervalSince1970
+        if count != defaults.integer(forKey: Self.seenCountKey) {
+            // New copy since the keyboard last looked (here or in another app).
+            defaults.set(count, forKey: Self.seenCountKey)
+            defaults.set(now, forKey: Self.noticedAtKey)
+            if settings.clipboard { ClipboardStore.captureIfChanged(board) }
+            (panel as? ClipboardPanel)?.reload(enabled: settings.clipboard, hasFullAccess: hasFullAccess)
+            strip.clipChip = nil
+        }
+        let fresh = now - defaults.double(forKey: Self.noticedAtKey) < Self.chipLifetime
+        let unused = count != defaults.integer(forKey: Self.usedCountKey)
+        let hasContent = board.hasStrings || board.hasURLs || board.hasImages
+        if fresh && unused && hasContent {
+            // Like iOS, the last copied item stays offered for a few minutes, across keyboard openings.
+            guard strip.clipChip == nil else { return }
+            if let text = board.string ?? board.url?.absoluteString {
+                recentClip = (ClipboardItem(text: text), Date())
+                strip.clipChip = .preview(text, isImage: false)
+            } else if board.hasImages, let saved = ClipboardStore.load().first(where: \.isImage) {
+                recentClip = (saved, Date())
+                strip.clipChip = .preview("", isImage: true)
+            } else {
+                recentClip = nil
+                strip.clipChip = .secure(board.hasURLs ? "Copied link" : board.hasImages ? "Copied image" : "Copied text")
+            }
+            if mode == .keys { updateSuggestions() }
+        } else if strip.clipChip != nil {
+            clearClipChip(markUsed: false)
+        }
     }
 
-    /// Like Gboard, the last thing you copied shows as a chip for a couple of minutes.
-    private func refreshClipChip() {
-        if let clip = recentClip, Date().timeIntervalSince(clip.date) < 120 {
-            strip.recentClipTitle = clip.item.isImage ? "Image" : String(clip.item.text.prefix(24))
-            strip.recentClipIsImage = clip.item.isImage
-        } else {
-            strip.recentClipTitle = nil
-            recentClip = nil
-        }
+    private func clearClipChip(markUsed: Bool = true) {
+        if markUsed { UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.usedCountKey) }
+        recentClip = nil
+        clipChipDate = nil
+        strip.clipChip = nil
         if mode == .keys { updateSuggestions() }
     }
 
@@ -1108,13 +1167,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             guard let image = ClipboardStore.image(for: item) else { return }
             UIPasteboard.general.image = image
             ClipboardStore.markCurrentPasteboardSeen()
+            UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.seenCountKey)
             flash("Image copied. Paste it in the app.")
         } else {
             insertFromPanel(item.text, emoji: false)
         }
-        recentClip = nil
-        strip.recentClipTitle = nil
-        updateSuggestions()
+        clearClipChip()
     }
 
     private func pasteFromSystem() {

@@ -11,7 +11,39 @@ final class KeyView: UIView {
     private var theme: KeyboardTheme
     private let showBorders: Bool
 
-    var isHighlighted = false { didSet { if oldValue != isHighlighted { applyColors() } } }
+    var isHighlighted = false {
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            applyColors()
+            animatePress()
+        }
+    }
+
+    /// Presses shrink the key slightly and release springs it back.
+    /// Uses `sublayerTransform`, so the key's frame (set by the keyboard layout) is never affected.
+    private func animatePress() {
+        let scale: CGFloat = isHighlighted && Motion.enabled ? 0.92 : 1
+        let to = CATransform3DMakeScale(scale, scale, 1)
+        let from = layer.presentation()?.sublayerTransform ?? layer.sublayerTransform
+        layer.sublayerTransform = to
+        guard Motion.enabled else { layer.removeAnimation(forKey: "press"); return }
+        let animation: CABasicAnimation
+        if isHighlighted {
+            animation = CABasicAnimation(keyPath: "sublayerTransform")
+            animation.duration = 0.06
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        } else {
+            let spring = CASpringAnimation(keyPath: "sublayerTransform")
+            spring.mass = 1
+            spring.stiffness = 420
+            spring.damping = 16
+            spring.duration = spring.settlingDuration
+            animation = spring
+        }
+        animation.fromValue = from
+        animation.toValue = to
+        layer.add(animation, forKey: "press")
+    }
 
     init(key: Key, theme: KeyboardTheme, showBorders: Bool) {
         self.key = key
