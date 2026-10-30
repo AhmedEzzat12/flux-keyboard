@@ -43,6 +43,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var clipboardTimer: Timer?
     private var composeBar: ComposeBar?
     private var composeQuery = ""
+    private var composeCursor = 0
     private var composeDraft = ""
     private var composeJob: Task<Void, Never>?
     private var proofreadJob: Task<Void, Never>?
@@ -393,6 +394,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .emoji: setMode(.emoji)
         case .switchLanguage: switchLanguage()
         case .cursorBegan: strip.show(.message("◀  Move cursor  ▶"))
+        case .cursor(let n) where mode == .composePrompt:
+            // Right-to-left prompts move the other way, matching the finger.
+            let rtl = composeQuery.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+            composeCursor += rtl ? -n : n
+            refreshComposeBar()
         case .cursor(let n):
             proxy.adjustTextPosition(byCharacterOffset: n)
             if n != 0 { haptic?.impactOccurred(intensity: 0.4) }
@@ -423,9 +429,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func insert(_ text: String) {
         if mode == .composePrompt {
-            composeQuery += text
+            composeInsert(text)
             if shift == .on { shift = .off; rebuild() }
-            composeBar?.update(query: composeQuery)
             return
         }
         if mode == .emojiSearch {
@@ -489,8 +494,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func space() {
         if mode == .composePrompt {
-            composeQuery += " "
-            composeBar?.update(query: composeQuery)
+            composeInsert(" ")
             return
         }
         if mode == .emojiSearch {
@@ -539,8 +543,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func deleteBackward() {
         if mode == .composePrompt {
-            if !composeQuery.isEmpty { composeQuery.removeLast() }
-            composeBar?.update(query: composeQuery)
+            if composeCursor > 0 {
+                let i = composeQuery.index(composeQuery.startIndex, offsetBy: composeCursor - 1)
+                composeQuery.remove(at: i)
+                composeCursor -= 1
+            }
+            refreshComposeBar()
             return
         }
         if mode == .emojiSearch {
@@ -572,10 +580,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func deleteWord() {
         if mode == .composePrompt {
-            var words = composeQuery.split(separator: " ", omittingEmptySubsequences: false)
-            if !words.isEmpty { words.removeLast() }
-            composeQuery = words.joined(separator: " ")
-            composeBar?.update(query: composeQuery)
+            // Delete the word before the caret (and the spaces after it).
+            let head = String(composeQuery.prefix(composeCursor))
+            let n = wordDeleteLength(in: head)
+            composeQuery = String(head.dropLast(n)) + composeQuery.dropFirst(composeCursor)
+            composeCursor -= n
+            refreshComposeBar()
             return
         }
         if mode == .emojiSearch {
@@ -921,9 +931,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.onWrite = { [weak self] in self?.startCompose() }
             bar.onExample = { [weak self] example in
                 self?.composeQuery = example
+                self?.composeCursor = example.count
                 self?.startCompose()
             }
-            bar.update(query: composeQuery)
+            bar.onPlaceCursor = { [weak self] index in
+                self?.composeCursor = index
+                self?.refreshComposeBar()
+            }
+            composeCursor = min(composeCursor, composeQuery.count)
+            bar.update(query: composeQuery, cursor: composeCursor)
             root.addSubview(bar)
             composeBar = bar
             rebuild()
@@ -958,7 +974,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         }
         composeQuery = ""
+        composeCursor = 0
         setMode(.composePrompt)
+    }
+
+    private func composeInsert(_ text: String) {
+        let i = composeQuery.index(composeQuery.startIndex, offsetBy: composeCursor)
+        composeQuery.insert(contentsOf: text, at: i)
+        composeCursor += text.count
+        refreshComposeBar()
+    }
+
+    private func refreshComposeBar() {
+        composeCursor = min(max(composeCursor, 0), composeQuery.count)
+        composeBar?.update(query: composeQuery, cursor: composeCursor)
     }
 
     private func startCompose() {

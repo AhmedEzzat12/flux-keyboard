@@ -84,12 +84,14 @@ final class ComposeBar: UIView {
     var onClose: (() -> Void)?
     var onWrite: (() -> Void)?
     var onExample: ((String) -> Void)?
-    private let field = UILabel()
+    var onPlaceCursor: ((Int) -> Void)?
+    private let field: PromptField
     private let writeButton: UIButton
     private let theme: KeyboardTheme
 
     init(theme: KeyboardTheme) {
         self.theme = theme
+        field = PromptField(theme: theme, placeholder: "Describe what to write…")
         var write = UIButton.Configuration.filled()
         write.title = "Write"
         write.image = Glass.symbol("sparkles", size: 13, weight: .semibold)
@@ -112,11 +114,13 @@ final class ComposeBar: UIView {
         pill.backgroundColor = theme.key
         pill.layer.cornerRadius = 18
         pill.layer.cornerCurve = .continuous
+        // Accent outline shows the prompt has focus (the keys type here, not into the app).
+        pill.layer.borderWidth = 1.5
+        pill.layer.borderColor = theme.accent.cgColor
         let icon = UIImageView(image: Glass.symbol("sparkles", size: 14))
         icon.tintColor = theme.accent
         icon.setContentHuggingPriority(.required, for: .horizontal)
-        field.font = .systemFont(ofSize: 16)
-        field.lineBreakMode = .byTruncatingHead
+        field.onTapIndex = { [weak self] index in self?.onPlaceCursor?(index) }
         let inner = UIStackView(arrangedSubviews: [icon, field])
         inner.spacing = 8
         inner.alignment = .center
@@ -181,17 +185,9 @@ final class ComposeBar: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(query: String) {
-        if query.isEmpty {
-            field.text = "Describe what to write…"
-            field.textColor = theme.keyText.withAlphaComponent(0.45)
-        } else {
-            field.text = query + "|"
-            field.textColor = theme.keyText
-        }
+    func update(query: String, cursor: Int) {
+        field.set(text: query, cursor: cursor)
         writeButton.isEnabled = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        let rtl = query.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-        field.textAlignment = rtl ? .right : .natural
     }
 }
 
@@ -343,5 +339,115 @@ final class ComposePanel: UIView {
         statusLabel.isHidden = false
         insertButton.isEnabled = false
         retryButton.isEnabled = true
+    }
+}
+
+
+// MARK: - Prompt field
+
+/// A one-line text display with a blinking caret, for text typed with the keyboard's own keys.
+/// Scrolls horizontally to keep the caret visible; tap to move the caret.
+final class PromptField: UIView {
+    var onTapIndex: ((Int) -> Void)?
+    private let label = UILabel()
+    private let caret = UIView()
+    private let placeholder: String
+    private let theme: KeyboardTheme
+    private let font = UIFont.systemFont(ofSize: 16)
+    private var text = ""
+    private var cursor = 0
+    private var offset: CGFloat = 0
+
+    init(theme: KeyboardTheme, placeholder: String) {
+        self.theme = theme
+        self.placeholder = placeholder
+        super.init(frame: .zero)
+        clipsToBounds = true
+        label.font = font
+        addSubview(label)
+        caret.backgroundColor = theme.accent
+        caret.layer.cornerRadius = 1
+        addSubview(caret)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 24) }
+
+    private var isRTL: Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
+
+    func set(text: String, cursor: Int) {
+        self.text = text
+        self.cursor = min(max(cursor, 0), text.count)
+        accessibilityValue = text.isEmpty ? placeholder : text
+        if text.isEmpty {
+            label.text = placeholder
+            label.textColor = theme.keyText.withAlphaComponent(0.45)
+        } else {
+            label.text = text
+            label.textColor = theme.keyText
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+        restartBlink()
+    }
+
+    private func width(_ s: String) -> CGFloat {
+        ceil((s as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    /// Distance from the text's leading edge to the caret at `index`.
+    private func caretDistance(_ index: Int) -> CGFloat { width(String(text.prefix(index))) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let full = text.isEmpty ? width(placeholder) : width(text)
+        let caretAt = text.isEmpty ? 0 : caretDistance(cursor)
+        let room = bounds.width - 4
+        // Scroll just enough to keep the caret in view.
+        if caretAt - offset > room { offset = caretAt - room }
+        if caretAt - offset < 0 { offset = caretAt }
+        if full - offset < room { offset = max(0, full - room) }
+        if text.isEmpty { offset = 0 }
+        let h = bounds.height
+        if isRTL {
+            // Right-to-left text runs from the right edge.
+            label.frame = CGRect(x: bounds.width - full + offset, y: 0, width: full, height: h)
+            caret.frame = CGRect(x: bounds.width - caretAt + offset - 1, y: (h - 20) / 2, width: 2, height: 20)
+        } else {
+            label.frame = CGRect(x: -offset, y: 0, width: max(full, 1), height: h)
+            caret.frame = CGRect(x: caretAt - offset, y: (h - 20) / 2, width: 2, height: 20)
+        }
+    }
+
+    private func restartBlink() {
+        caret.layer.removeAnimation(forKey: "blink")
+        caret.alpha = 1
+        let blink = CAKeyframeAnimation(keyPath: "opacity")
+        blink.values = [1, 1, 0, 0, 1]
+        blink.keyTimes = [0, 0.45, 0.5, 0.95, 1]
+        blink.duration = 1.05
+        blink.repeatCount = .infinity
+        blink.beginTime = CACurrentMediaTime() + 0.5   // Stays solid while typing.
+        caret.layer.add(blink, forKey: "blink")
+    }
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        guard !text.isEmpty else { return }
+        var x = g.location(in: self).x
+        x = isRTL ? (bounds.width + offset - x) : (x + offset)
+        // Nearest character boundary to the tap.
+        var best = text.count
+        var bestDistance = CGFloat.greatestFiniteMagnitude
+        for i in 0...text.count {
+            let d = abs(caretDistance(i) - x)
+            if d < bestDistance { bestDistance = d; best = i }
+        }
+        onTapIndex?(best)
     }
 }
