@@ -1,0 +1,518 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		029FC9C0140EF8E69597A5C0 /* Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C20EBDF5A83A09E87DB25FF /* Panels.swift */; };
+		045DE5F01A266BE7C305A748 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23765392CC6FC47F92AD1FC /* Theme.swift */; };
+		18406868AEAC1934A44CE237 /* GlideDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F398FC5AAE9BC93772DA70D /* GlideDecoder.swift */; };
+		2B4BDD3E09711523840195CC /* FluxKeyboardExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5176D1EE55F8D79417D8C7D3 /* FluxKeyboardExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		2E057BD0EBC96ECAE75DEB23 /* WordList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A3CBD1162B6D9F6E4AD587E /* WordList.swift */; };
+		2E1724A65268A9F6454B8386 /* FluxKeyboardApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0BAE2432C4DD0C55EC8630 /* FluxKeyboardApp.swift */; };
+		2EC5F06CA07CAF056B5235B5 /* SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00E42C145127032F74DAE190 /* SharedSettings.swift */; };
+		3DC56BDA310B95A08C2EABBD /* KeyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88DD4752D398735A87D6EB04 /* KeyView.swift */; };
+		4F9933BFAD415AAC9120F161 /* SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00E42C145127032F74DAE190 /* SharedSettings.swift */; };
+		5EA00EED4D037615E1334329 /* SuggestionStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42B417F6CE92E24401928BD /* SuggestionStrip.swift */; };
+		6ADC2228123EA65C9D7AF277 /* DictionaryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0722727CAF4292B20FAF53C4 /* DictionaryViews.swift */; };
+		70E2BD0AD90EF59BE13F10E3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5F7BD9AB769F923C338443 /* ContentView.swift */; };
+		7461A360269112BC7F684762 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A73263683E0BA8296E9948 /* KeyboardViewController.swift */; };
+		7CD60F81215BEDA0A228E313 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 58611C13CD661599413DB517 /* Assets.xcassets */; };
+		8FF3880A9409F64BD444712B /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23765392CC6FC47F92AD1FC /* Theme.swift */; };
+		990CFBBF60B8F09F3C2E3B32 /* EmojiData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4EFB24E5DF507A6F299471 /* EmojiData.swift */; };
+		B2B9FDF659A71C0EE3D4ADFF /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E1ECCFF4510FB7B1F0077C2 /* KeyboardView.swift */; };
+		B82557ED166F90E5A16A45F3 /* Lexicon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADC19CD09DFCF2DCA9F97AF /* Lexicon.swift */; };
+		BB35952503CDD1EC8934D728 /* Bigrams.swift in Sources */ = {isa = PBXBuildFile; fileRef = D42665E8F5A4C8B1545E182E /* Bigrams.swift */; };
+		E2084AF32DCA709C3395BE60 /* SharedStores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3508BB92DBE587983F1A8DF3 /* SharedStores.swift */; };
+		E3DDA5DB0D6D0AB48A6B0CA3 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 578792CE98D1B4B669DD8374 /* Layout.swift */; };
+		EAF1DD12108525BAA44DFA45 /* SharedStores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3508BB92DBE587983F1A8DF3 /* SharedStores.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		3E863F0E1B13E969BF26CE17 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = ECF398A27A0FEEA858CF34FB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 289C7933AE5F2C62A9ADA77F;
+			remoteInfo = FluxKeyboardExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		8CC8854D8A0E97CEAEC03A0C /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				2B4BDD3E09711523840195CC /* FluxKeyboardExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		00E42C145127032F74DAE190 /* SharedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSettings.swift; sourceTree = "<group>"; };
+		0722727CAF4292B20FAF53C4 /* DictionaryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryViews.swift; sourceTree = "<group>"; };
+		0ADC19CD09DFCF2DCA9F97AF /* Lexicon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lexicon.swift; sourceTree = "<group>"; };
+		1E1ECCFF4510FB7B1F0077C2 /* KeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardView.swift; sourceTree = "<group>"; };
+		1E563D3D11433C267BD197CB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		1E5F7F15FCAEDD130C870C12 /* FluxKeyboard.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FluxKeyboard.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		248718BE7E27406B1F4BA57C /* FluxKeyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FluxKeyboard.entitlements; sourceTree = "<group>"; };
+		2F398FC5AAE9BC93772DA70D /* GlideDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlideDecoder.swift; sourceTree = "<group>"; };
+		3508BB92DBE587983F1A8DF3 /* SharedStores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedStores.swift; sourceTree = "<group>"; };
+		5176D1EE55F8D79417D8C7D3 /* FluxKeyboardExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = FluxKeyboardExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		578792CE98D1B4B669DD8374 /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Layout.swift; sourceTree = "<group>"; };
+		58611C13CD661599413DB517 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6A3CBD1162B6D9F6E4AD587E /* WordList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordList.swift; sourceTree = "<group>"; };
+		6D5F7BD9AB769F923C338443 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		6F4EFB24E5DF507A6F299471 /* EmojiData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiData.swift; sourceTree = "<group>"; };
+		88DD4752D398735A87D6EB04 /* KeyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyView.swift; sourceTree = "<group>"; };
+		9C20EBDF5A83A09E87DB25FF /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
+		A23765392CC6FC47F92AD1FC /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		AD27CAC97B0819536CB22223 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C1099D1D9642DD56CBB89C96 /* FluxKeyboardExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FluxKeyboardExtension.entitlements; sourceTree = "<group>"; };
+		C42B417F6CE92E24401928BD /* SuggestionStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionStrip.swift; sourceTree = "<group>"; };
+		D42665E8F5A4C8B1545E182E /* Bigrams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bigrams.swift; sourceTree = "<group>"; };
+		DD0BAE2432C4DD0C55EC8630 /* FluxKeyboardApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FluxKeyboardApp.swift; sourceTree = "<group>"; };
+		E1A73263683E0BA8296E9948 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1BDC1610373721ED6C0C6D81 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				58611C13CD661599413DB517 /* Assets.xcassets */,
+				6D5F7BD9AB769F923C338443 /* ContentView.swift */,
+				0722727CAF4292B20FAF53C4 /* DictionaryViews.swift */,
+				248718BE7E27406B1F4BA57C /* FluxKeyboard.entitlements */,
+				DD0BAE2432C4DD0C55EC8630 /* FluxKeyboardApp.swift */,
+				1E563D3D11433C267BD197CB /* Info.plist */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		21C80C8DC9F7A433644478B1 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1E5F7F15FCAEDD130C870C12 /* FluxKeyboard.app */,
+				5176D1EE55F8D79417D8C7D3 /* FluxKeyboardExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5D171DB737EC60705CC8CBE1 /* Keyboard */ = {
+			isa = PBXGroup;
+			children = (
+				C1099D1D9642DD56CBB89C96 /* FluxKeyboardExtension.entitlements */,
+				2F398FC5AAE9BC93772DA70D /* GlideDecoder.swift */,
+				AD27CAC97B0819536CB22223 /* Info.plist */,
+				1E1ECCFF4510FB7B1F0077C2 /* KeyboardView.swift */,
+				E1A73263683E0BA8296E9948 /* KeyboardViewController.swift */,
+				88DD4752D398735A87D6EB04 /* KeyView.swift */,
+				578792CE98D1B4B669DD8374 /* Layout.swift */,
+				0ADC19CD09DFCF2DCA9F97AF /* Lexicon.swift */,
+				9C20EBDF5A83A09E87DB25FF /* Panels.swift */,
+				C42B417F6CE92E24401928BD /* SuggestionStrip.swift */,
+				F16D05BA35C25945DCEAACA0 /* Data */,
+			);
+			path = Keyboard;
+			sourceTree = "<group>";
+		};
+		71C80A3C9118A706E7A92687 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				00E42C145127032F74DAE190 /* SharedSettings.swift */,
+				3508BB92DBE587983F1A8DF3 /* SharedStores.swift */,
+				A23765392CC6FC47F92AD1FC /* Theme.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		D847EB6CBC9D2FD0A8977877 = {
+			isa = PBXGroup;
+			children = (
+				1BDC1610373721ED6C0C6D81 /* App */,
+				5D171DB737EC60705CC8CBE1 /* Keyboard */,
+				71C80A3C9118A706E7A92687 /* Shared */,
+				21C80C8DC9F7A433644478B1 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F16D05BA35C25945DCEAACA0 /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				D42665E8F5A4C8B1545E182E /* Bigrams.swift */,
+				6F4EFB24E5DF507A6F299471 /* EmojiData.swift */,
+				6A3CBD1162B6D9F6E4AD587E /* WordList.swift */,
+			);
+			path = Data;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		289C7933AE5F2C62A9ADA77F /* FluxKeyboardExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 48D07DD11B5763EE81FBF998 /* Build configuration list for PBXNativeTarget "FluxKeyboardExtension" */;
+			buildPhases = (
+				0B441D32FC927D3840816BE3 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FluxKeyboardExtension;
+			packageProductDependencies = (
+			);
+			productName = FluxKeyboardExtension;
+			productReference = 5176D1EE55F8D79417D8C7D3 /* FluxKeyboardExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		79F432C9CAC83381AB77371B /* FluxKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0C9866297A9D86489B75F49 /* Build configuration list for PBXNativeTarget "FluxKeyboard" */;
+			buildPhases = (
+				4E02479F28DF229C85424C56 /* Sources */,
+				4BC2071B7BAA18E6281F679E /* Resources */,
+				8CC8854D8A0E97CEAEC03A0C /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				361A2374BACE915BFAF062A9 /* PBXTargetDependency */,
+			);
+			name = FluxKeyboard;
+			packageProductDependencies = (
+			);
+			productName = FluxKeyboard;
+			productReference = 1E5F7F15FCAEDD130C870C12 /* FluxKeyboard.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		ECF398A27A0FEEA858CF34FB /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					289C7933AE5F2C62A9ADA77F = {
+						ProvisioningStyle = Automatic;
+					};
+					79F432C9CAC83381AB77371B = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 30FE114057720E80CA90A6B3 /* Build configuration list for PBXProject "FluxKeyboard" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = D847EB6CBC9D2FD0A8977877;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 21C80C8DC9F7A433644478B1 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				79F432C9CAC83381AB77371B /* FluxKeyboard */,
+				289C7933AE5F2C62A9ADA77F /* FluxKeyboardExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4BC2071B7BAA18E6281F679E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7CD60F81215BEDA0A228E313 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0B441D32FC927D3840816BE3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB35952503CDD1EC8934D728 /* Bigrams.swift in Sources */,
+				990CFBBF60B8F09F3C2E3B32 /* EmojiData.swift in Sources */,
+				18406868AEAC1934A44CE237 /* GlideDecoder.swift in Sources */,
+				3DC56BDA310B95A08C2EABBD /* KeyView.swift in Sources */,
+				B2B9FDF659A71C0EE3D4ADFF /* KeyboardView.swift in Sources */,
+				7461A360269112BC7F684762 /* KeyboardViewController.swift in Sources */,
+				E3DDA5DB0D6D0AB48A6B0CA3 /* Layout.swift in Sources */,
+				B82557ED166F90E5A16A45F3 /* Lexicon.swift in Sources */,
+				029FC9C0140EF8E69597A5C0 /* Panels.swift in Sources */,
+				2EC5F06CA07CAF056B5235B5 /* SharedSettings.swift in Sources */,
+				EAF1DD12108525BAA44DFA45 /* SharedStores.swift in Sources */,
+				5EA00EED4D037615E1334329 /* SuggestionStrip.swift in Sources */,
+				045DE5F01A266BE7C305A748 /* Theme.swift in Sources */,
+				2E057BD0EBC96ECAE75DEB23 /* WordList.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E02479F28DF229C85424C56 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				70E2BD0AD90EF59BE13F10E3 /* ContentView.swift in Sources */,
+				6ADC2228123EA65C9D7AF277 /* DictionaryViews.swift in Sources */,
+				2E1724A65268A9F6454B8386 /* FluxKeyboardApp.swift in Sources */,
+				4F9933BFAD415AAC9120F161 /* SharedSettings.swift in Sources */,
+				E2084AF32DCA709C3395BE60 /* SharedStores.swift in Sources */,
+				8FF3880A9409F64BD444712B /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		361A2374BACE915BFAF062A9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 289C7933AE5F2C62A9ADA77F /* FluxKeyboardExtension */;
+			targetProxy = 3E863F0E1B13E969BF26CE17 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1E14C61246C8461919D1ED3C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		646BB9C3909AD6B3E387BA12 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Keyboard/FluxKeyboardExtension.entitlements;
+				INFOPLIST_FILE = Keyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ahmedsalama.flux.keyboard;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		7E0D9FF6B67845C97842A72F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/FluxKeyboard.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ahmedsalama.flux;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		820205E8CF819B1F36A6F174 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		ADC17A8750CB86D40F67EA20 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/FluxKeyboard.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ahmedsalama.flux;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		DB72270711D43B869F30AF1F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Keyboard/FluxKeyboardExtension.entitlements;
+				INFOPLIST_FILE = Keyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ahmedsalama.flux.keyboard;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		30FE114057720E80CA90A6B3 /* Build configuration list for PBXProject "FluxKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				820205E8CF819B1F36A6F174 /* Debug */,
+				1E14C61246C8461919D1ED3C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		48D07DD11B5763EE81FBF998 /* Build configuration list for PBXNativeTarget "FluxKeyboardExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DB72270711D43B869F30AF1F /* Debug */,
+				646BB9C3909AD6B3E387BA12 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B0C9866297A9D86489B75F49 /* Build configuration list for PBXNativeTarget "FluxKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E0D9FF6B67845C97842A72F /* Debug */,
+				ADC17A8750CB86D40F67EA20 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = ECF398A27A0FEEA858CF34FB /* Project object */;
+}

@@ -1,0 +1,65 @@
+name: FluxKeyboard
+options:
+  bundleIdPrefix: com.ahmedsalama.flux
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  FluxKeyboard:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Flux Keyboard
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ahmedsalama.flux
+            CFBundleURLSchemes: [fluxkeyboard]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    entitlements:
+      path: App/FluxKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.ahmedsalama.flux]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahmedsalama.flux
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: FluxKeyboardExtension
+        embed: true
+  FluxKeyboardExtension:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard, Shared]
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Flux
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: true
+    entitlements:
+      path: Keyboard/FluxKeyboardExtension.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.ahmedsalama.flux]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahmedsalama.flux.keyboard

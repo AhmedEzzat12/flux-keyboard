@@ -1,0 +1,1029 @@
+import AudioToolbox
+import UIKit
+
+/// The root input view. It uses the native keyboard backdrop and enables system key clicks.
+final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
+    var enableInputClicksWhenVisible: Bool { true }
+}
+
+final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate {
+    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes }
+
+    private var settings = KeyboardSettings.load()
+    private var theme = KeyboardTheme.nativeLight
+    private let lexicon = Lexicon.shared
+
+    private var root: KeyboardInputView!
+    private var strip: SuggestionStrip!
+    private var keyboardView: KeyboardView!
+    private let popupLayer = UIView()
+    private let oneHandedColumn = UIStackView()
+    private var panel: UIView?
+    private var searchBar: EmojiSearchBar?
+    private var heightConstraint: NSLayoutConstraint?
+
+    private var mode: Mode = .keys
+    private var page: KeyboardPage = .letters
+    private var shift: ShiftState = .off
+    private var oneHanded: OneHandedMode = .off
+
+    // Typing state
+    private var suggestionSet: SuggestionSet?
+    private var lastAutocorrect: (original: String, corrected: String, separator: String)?
+    private var lastGlide: (word: String, alternatives: [String], spaceBefore: Bool)?
+    private var autoSpaceAfterPick = false      // A suggestion/autocorrect just added a trailing space
+    private var lastSpaceTime: TimeInterval = 0
+    private var rejectedCorrections = Set<String>()
+    private var emojiQuery = ""
+    private var haptic: UIImpactFeedbackGenerator?
+    private var deletePreviewActive = false
+
+    private static let pasteboardCountKey = "lastPasteboardChange"
+
+    // MARK: Lifecycle
+
+    override func loadView() {
+        root = KeyboardInputView(frame: CGRect(x: 0, y: 0, width: 390, height: 260), inputViewStyle: .keyboard)
+        root.allowsSelfSizing = true
+        inputView = root
+        view = root
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        theme = resolveTheme()
+        strip = SuggestionStrip(theme: theme)
+        keyboardView = KeyboardView(theme: theme, settings: settings)
+        keyboardView.delegate = self
+        root.addSubview(strip)
+        root.addSubview(keyboardView)
+        oneHandedColumn.axis = .vertical
+        oneHandedColumn.distribution = .equalCentering
+        oneHandedColumn.alignment = .center
+        root.addSubview(oneHandedColumn)
+        popupLayer.isUserInteractionEnabled = false
+        root.addSubview(popupLayer)
+        wireStrip()
+
+        heightConstraint = root.heightAnchor.constraint(equalToConstant: 260)
+        heightConstraint?.priority = UILayoutPriority(999)
+        heightConstraint?.isActive = true
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            Lexicon.shared.loadIfNeeded()
+            _ = EmojiData.keywordIndex
+        }
+        requestSupplementaryLexicon { [weak self] lex in self?.lexicon.addSupplementary(lex) }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        settings = KeyboardSettings.load()
+        lexicon.blockOffensive = settings.blockOffensive
+        lexicon.reloadUserData()
+        oneHanded = settings.oneHanded
+        mode = .keys
+        page = initialPage()
+        lastGlide = nil
+        lastAutocorrect = nil
+        if settings.haptics && hasFullAccess {
+            let style: UIImpactFeedbackGenerator.FeedbackStyle = [.light, .medium, .rigid][settings.hapticStrength.rawValue]
+            haptic = UIImpactFeedbackGenerator(style: style)
+            haptic?.prepare()
+        } else {
+            haptic = nil
+        }
+        strip.showsPasteChip = hasNewClipboardContent()
+        applyTheme()
+        rebuild()
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        lexicon.save()
+        keyboardView.cancelAllTouches()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applyTheme()
+        rebuild()
+    }
+
+    override func textWillChange(_ textInput: UITextInput?) {}
+
+    override func textDidChange(_ textInput: UITextInput?) {
+        // The field, cursor or keyboard type may have changed.
+        let newPage = initialPage()
+        if (newPage == .numberPad || newPage == .phonePad) != (page == .numberPad || page == .phonePad) { page = newPage }
+        if mode == .keys { rebuild() }
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layoutViews()
+    }
+
+    // MARK: Layout
+
+    private var isCompactHeight: Bool { traitCollection.verticalSizeClass == .compact }
+    private var isPad: Bool { traitCollection.userInterfaceIdiom == .pad }
+    private var stripHeight: CGFloat { isCompactHeight ? 38 : 46 }
+    private var rowHeight: CGFloat {
+        let base: CGFloat = isPad ? 64 : (isCompactHeight ? 40 : 54)
+        return (base * settings.heightScale).rounded()
+    }
+
+    private var keyboardHeight: CGFloat {
+        let rows = CGFloat(max(keyboardView.rows.count, 4))
+        var h = stripHeight + rows * rowHeight + 4
+        if mode == .emojiSearch { h += 44 }
+        return h
+    }
+
+    private func layoutViews() {
+        let b = root.bounds
+        heightConstraint?.constant = keyboardHeight
+        popupLayer.frame = b
+        let fullPanel = [.emoji, .clipboard, .textEdit, .themes].contains(mode)
+        strip.isHidden = fullPanel || mode == .emojiSearch
+        keyboardView.isHidden = fullPanel || mode == .menu
+
+        var top: CGFloat = 0
+        if mode == .emojiSearch, let bar = searchBar {
+            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
+            top = bar.frame.maxY
+        } else if !strip.isHidden {
+            strip.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight)
+            top = stripHeight
+        }
+        let keysFrame = CGRect(x: 0, y: top, width: b.width, height: b.height - top - 4)
+        if oneHanded != .off && mode != .emojiSearch && !isPad {
+            let width = (b.width * 0.82).rounded()
+            let side = b.width - width
+            let keysX: CGFloat = oneHanded == .left ? 0 : side
+            keyboardView.frame = CGRect(x: keysX, y: keysFrame.minY, width: width, height: keysFrame.height)
+            oneHandedColumn.frame = CGRect(x: oneHanded == .left ? width : 0, y: keysFrame.minY + 16,
+                                           width: side, height: keysFrame.height - 32)
+            oneHandedColumn.isHidden = keyboardView.isHidden
+        } else {
+            keyboardView.frame = keysFrame
+            oneHandedColumn.isHidden = true
+        }
+        if let panel {
+            panel.frame = fullPanel ? CGRect(x: 0, y: 0, width: b.width, height: b.height) : keysFrame
+        }
+        root.bringSubviewToFront(popupLayer)
+    }
+
+    // MARK: Theme
+
+    private var isDark: Bool {
+        textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark
+    }
+
+    private func resolveTheme() -> KeyboardTheme {
+        KeyboardTheme.resolve(ThemeID(rawValue: settings.themeID) ?? .system, dark: isDark)
+    }
+
+    private func applyTheme() {
+        theme = resolveTheme()
+        // Native: keep the system glass backdrop, tinted so busy content behind doesn't show through.
+        root.backgroundColor = theme.usesSystemBackdrop ? theme.background.withAlphaComponent(0.7) : theme.background
+        strip.apply(theme: theme)
+        keyboardView.update(theme: theme)
+        buildOneHandedColumn()
+    }
+
+    // MARK: Building keys
+
+    private func initialPage() -> KeyboardPage {
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .numberPad, .decimalPad, .asciiCapableNumberPad: return .numberPad
+        case .phonePad: return .phonePad
+        case .numbersAndPunctuation: return .symbols
+        default: return .letters
+        }
+    }
+
+    private func rebuild() {
+        let ctx = LayoutContext(page: page, shift: shift, layout: settings.layout, settings: settings,
+                                keyboardType: textDocumentProxy.keyboardType ?? .default,
+                                returnKeyType: textDocumentProxy.returnKeyType ?? .default,
+                                needsGlobe: needsInputModeSwitchKey, hasText: textDocumentProxy.hasText)
+        keyboardView.setRows(LayoutBuilder.build(ctx), page: page, theme: theme, settings: settings)
+        view.setNeedsLayout()
+    }
+
+    func configureGlobeControl(_ control: UIControl) {
+        control.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+    }
+
+    var popupContainer: UIView { popupLayer }
+
+    private func buildOneHandedColumn() {
+        oneHandedColumn.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        func button(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)), for: .normal)
+            b.tintColor = theme.stripText
+            b.accessibilityLabel = label
+            b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+            return b
+        }
+        oneHandedColumn.addArrangedSubview(button("arrow.up.left.and.arrow.down.right", "Full width") { [weak self] in
+            self?.setOneHanded(.off)
+        })
+        oneHandedColumn.addArrangedSubview(button(oneHanded == .left ? "chevron.right" : "chevron.left", "Switch side") {
+            [weak self] in self?.setOneHanded(self?.oneHanded == .left ? .right : .left)
+        })
+    }
+
+    private func setOneHanded(_ value: OneHandedMode) {
+        oneHanded = value
+        KeyboardSettings.set(value.rawValue, for: SettingKey.oneHanded)
+        buildOneHandedColumn()
+        view.setNeedsLayout()
+    }
+
+    // MARK: Text helpers
+
+    private var proxy: UITextDocumentProxy { textDocumentProxy }
+    private var before: String { proxy.documentContextBeforeInput ?? "" }
+
+    private static func isWordChar(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "'" || c == "’" }
+
+    private var currentWord: String {
+        String(before.reversed().prefix(while: Self.isWordChar).reversed())
+    }
+
+    private var previousWord: String? {
+        var text = before
+        text.removeLast(currentWord.count)
+        let trimmed = text.reversed().drop(while: { $0 == " " })
+        let word = String(trimmed.prefix(while: Self.isWordChar).reversed())
+        return word.isEmpty ? nil : word
+    }
+
+    private var atSentenceStart: Bool {
+        var text = before
+        text.removeLast(currentWord.count)
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return true }
+        return trimmed.last.map { ".!?\n".contains($0) } ?? true
+    }
+
+    private var learningAllowed: Bool {
+        settings.learnWords && !settings.incognito && !(proxy.isSecureTextEntry ?? false)
+            && proxy.keyboardType != .emailAddress && proxy.keyboardType != .URL
+    }
+
+    private var autocorrectAllowed: Bool {
+        guard settings.autoCorrect, proxy.autocorrectionType != .no else { return false }
+        let t = proxy.keyboardType ?? .default
+        return t != .emailAddress && t != .URL && t != .webSearch && t != .twitter && !(proxy.isSecureTextEntry ?? false)
+    }
+
+    private func deleteCharacters(_ count: Int) {
+        for _ in 0..<count { proxy.deleteBackward() }
+    }
+
+    /// Characters to delete for one "delete word": trailing spaces, then a word or punctuation run.
+    private func wordDeleteLength(in text: String) -> Int {
+        var chars = Array(text)
+        var n = 0
+        while let last = chars.last, last == " " || last == "\n" { chars.removeLast(); n += 1 }
+        if let last = chars.last, Self.isWordChar(last) {
+            while let l = chars.last, Self.isWordChar(l) { chars.removeLast(); n += 1 }
+        } else if !chars.isEmpty {
+            chars.removeLast(); n += 1
+        }
+        return max(n, text.isEmpty ? 0 : 1)
+    }
+
+    // MARK: Key events
+
+    func keyboardView(_ view: KeyboardView, didEmit event: KeyEvent) {
+        switch event {
+        case .keyDown(let key): feedback(for: key)
+        case .insert(let text): insert(text)
+        case .delete: deleteBackward()
+        case .deleteWord: deleteWord()
+        case .deleteWords(let n):
+            deletePreviewActive = false
+            for _ in 0..<n { deleteWord() }
+        case .deletePreview(let n): showDeletePreview(n)
+        case .space: space()
+        case .returnKey: returnKey()
+        case .shiftTap:
+            shift = shift == .off ? .on : .off
+            rebuild()
+        case .shiftDoubleTap:
+            shift = .locked
+            rebuild()
+        case .shiftReleasedAfterUse:
+            if shift == .on { shift = .off; rebuild() }
+        case .page(let p):
+            page = p
+            rebuild()
+            if p == .letters { updateShiftForContext() }
+        case .emoji: setMode(.emoji)
+        case .cursorBegan: strip.show(.message("◀  Move cursor  ▶"))
+        case .cursor(let n):
+            proxy.adjustTextPosition(byCharacterOffset: n)
+            if n != 0 { haptic?.impactOccurred(intensity: 0.4) }
+        case .cursorEnded:
+            lastGlide = nil
+            lastAutocorrect = nil
+            updateSuggestions()
+            updateShiftForContext()
+        case .glideBegan: break
+        case .glide(let points): commitGlide(points)
+        }
+    }
+
+    private func feedback(for key: Key) {
+        haptic?.impactOccurred()
+        haptic?.prepare()
+        guard settings.sound else { return }
+        if hasFullAccess {
+            switch key.kind {
+            case .delete: AudioServicesPlaySystemSound(1155)
+            case .space, .returnKey, .shift, .page, .emoji, .globe: AudioServicesPlaySystemSound(1156)
+            default: AudioServicesPlaySystemSound(1104)
+            }
+        } else {
+            UIDevice.current.playInputClick()
+        }
+    }
+
+    private func insert(_ text: String) {
+        if mode == .emojiSearch {
+            emojiQuery += text.lowercased()
+            refreshEmojiSearch()
+            return
+        }
+        let isWordInput = text.count == 1 && Self.isWordChar(text.first!)
+        let isSeparator = text.count == 1 && ".,!?;:".contains(text)
+
+        if isWordInput {
+            if lastGlide != nil, text.first!.isLetter { proxy.insertText(" ") }
+            if settings.autoSpacePunctuation, let last = before.last, ".,!?;:".contains(last),
+               proxy.keyboardType != .URL, proxy.keyboardType != .emailAddress {
+                proxy.insertText(" ")
+            }
+            proxy.insertText(text)
+        } else if isSeparator {
+            if autoSpaceAfterPick, before.hasSuffix(" ") {
+                // "word |" + "." -> "word. |"
+                proxy.deleteBackward()
+                proxy.insertText(text + " ")
+            } else if !currentWord.isEmpty {
+                commitWord(separator: text)
+            } else {
+                proxy.insertText(text)
+            }
+        } else {
+            proxy.insertText(text)
+        }
+        lastGlide = nil
+        if !isSeparator || !autoSpaceAfterPick { lastAutocorrect = isSeparator ? lastAutocorrect : nil }
+        autoSpaceAfterPick = false
+        if shift == .on { shift = .off; rebuild() }
+        // Typing a symbol then space returns to letters on iOS; mimic after apostrophe like the system keyboard.
+        if page == .symbols && text == "'" { page = .letters; rebuild() }
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    /// Applies autocorrect (if any) to the word before the cursor and then inserts the separator.
+    private func commitWord(separator: String) {
+        let word = currentWord
+        let previous = previousWord
+        if autocorrectAllowed, !word.isEmpty, !rejectedCorrections.contains(word.lowercased()) {
+            let set = (suggestionSet?.typed == word) ? suggestionSet : lexicon.suggestions(for: word, previous: previous)
+            if let correction = set?.autocorrect, correction != word {
+                deleteCharacters(word.count)
+                proxy.insertText(correction + separator)
+                lastAutocorrect = (word, correction, separator)
+                if learningAllowed { lexicon.learn(correction, previous: previous) }
+                return
+            }
+        }
+        proxy.insertText(separator)
+        lastAutocorrect = nil
+        if learningAllowed, !word.isEmpty, lexicon.isKnown(word) || rejectedCorrections.contains(word.lowercased()) {
+            lexicon.learn(word, previous: previous)
+        }
+    }
+
+    private func space() {
+        if mode == .emojiSearch {
+            emojiQuery += " "
+            refreshEmojiSearch()
+            return
+        }
+        let now = Date().timeIntervalSince1970
+        let text = before
+        if settings.doubleSpacePeriod, now - lastSpaceTime < 1.2, text.hasSuffix(" "),
+           let prior = text.dropLast().last, prior.isLetter || prior.isNumber || prior == ")" || prior == "\"" {
+            proxy.deleteBackward()
+            proxy.insertText(". ")
+            lastSpaceTime = 0
+            lastAutocorrect = nil
+        } else if lastGlide != nil {
+            proxy.insertText(" ")
+            lastSpaceTime = now
+        } else if !currentWord.isEmpty {
+            commitWord(separator: " ")
+            lastSpaceTime = now
+        } else {
+            proxy.insertText(" ")
+            lastSpaceTime = now
+        }
+        lastGlide = nil
+        autoSpaceAfterPick = false
+        if shift == .on { shift = .off; rebuild() }
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    private func returnKey() {
+        if mode == .emojiSearch { return }
+        if !currentWord.isEmpty, proxy.returnKeyType == .default || proxy.returnKeyType == nil {
+            commitWord(separator: "\n")
+        } else {
+            proxy.insertText("\n")
+        }
+        lastGlide = nil
+        autoSpaceAfterPick = false
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    private func deleteBackward() {
+        if mode == .emojiSearch {
+            if !emojiQuery.isEmpty { emojiQuery.removeLast() }
+            refreshEmojiSearch()
+            return
+        }
+        let text = before
+        if let ac = lastAutocorrect, text.hasSuffix(ac.corrected + ac.separator) {
+            // Undo autocorrect: restore what the user actually typed.
+            deleteCharacters(ac.corrected.count + ac.separator.count)
+            proxy.insertText(ac.original)
+            rejectedCorrections.insert(ac.original.lowercased())
+            if learningAllowed { lexicon.learn(ac.original, previous: previousWord, weight: 2) }
+            lastAutocorrect = nil
+        } else if let glide = lastGlide, text.hasSuffix(glide.word) {
+            // Gboard deletes a whole glided word at once.
+            deleteCharacters(glide.word.count + (glide.spaceBefore ? 1 : 0))
+            lastGlide = nil
+        } else {
+            proxy.deleteBackward()
+            lastAutocorrect = nil
+            lastGlide = nil
+        }
+        autoSpaceAfterPick = false
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    private func deleteWord() {
+        if mode == .emojiSearch {
+            emojiQuery = ""
+            refreshEmojiSearch()
+            return
+        }
+        deleteCharacters(wordDeleteLength(in: before))
+        lastAutocorrect = nil
+        lastGlide = nil
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    private func showDeletePreview(_ n: Int) {
+        guard n > 0 else {
+            deletePreviewActive = false
+            updateSuggestions()
+            return
+        }
+        deletePreviewActive = true
+        var text = before
+        var removed = ""
+        for _ in 0..<n {
+            let len = wordDeleteLength(in: text)
+            guard len > 0 else { break }
+            removed = String(text.suffix(len)) + removed
+            text = String(text.dropLast(len))
+        }
+        let shown = removed.trimmingCharacters(in: .whitespacesAndNewlines)
+        strip.show(.message(shown.isEmpty ? "Nothing to delete" : "Delete “\(shown.suffix(28))”"))
+    }
+
+    // MARK: Shift / auto-capitalization
+
+    private func updateShiftForContext() {
+        guard page == .letters, shift != .locked else { return }
+        let wanted: Bool
+        if !settings.autoCapitalize {
+            wanted = false
+        } else {
+            switch proxy.autocapitalizationType ?? .sentences {
+            case .none: wanted = false
+            case .allCharacters: wanted = true
+            case .words: wanted = before.isEmpty || before.last == " " || before.last == "\n"
+            default:
+                let text = before
+                if text.isEmpty {
+                    wanted = true
+                } else if text.last == "\n" {
+                    wanted = true
+                } else if text.last == " " {
+                    let trimmed = text.trimmingCharacters(in: .whitespaces)
+                    wanted = trimmed.isEmpty || ".!?".contains(trimmed.last!)
+                } else {
+                    wanted = false
+                }
+            }
+        }
+        let newShift: ShiftState = wanted ? .on : .off
+        if newShift != shift {
+            shift = newShift
+            rebuild()
+        }
+    }
+
+    // MARK: Suggestions
+
+    private func updateSuggestions() {
+        guard mode == .keys || mode == .menu else { return }
+        if deletePreviewActive { return }
+        if mode == .menu { strip.show(.toolbar); return }
+        let t = proxy.keyboardType ?? .default
+        let numeric = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(t)
+        guard settings.showSuggestions, !numeric, !(proxy.isSecureTextEntry ?? false) else {
+            suggestionSet = nil
+            strip.show(.toolbar)
+            return
+        }
+
+        if let glide = lastGlide, before.hasSuffix(glide.word) {
+            var items = [StripSuggestion(text: glide.word, isPrimary: true)]
+            items += glide.alternatives.prefix(2).map { StripSuggestion(text: $0) }
+            if items.count == 3 { items.swapAt(0, 1) }
+            strip.show(.suggestions(items))
+            return
+        }
+
+        let word = currentWord
+        if !word.isEmpty {
+            let set = lexicon.suggestions(for: word, previous: previousWord)
+            suggestionSet = set
+            var left: StripSuggestion
+            var middle: StripSuggestion
+            var others = set.candidates
+            if let auto = set.autocorrect, autocorrectAllowed, !rejectedCorrections.contains(word.lowercased()) {
+                left = StripSuggestion(text: word, isVerbatim: true)
+                middle = StripSuggestion(text: auto, isPrimary: true)
+                others.removeAll { $0 == auto }
+            } else if let expansion = lexicon.shortcut(for: word) {
+                left = StripSuggestion(text: word, isVerbatim: true)
+                middle = StripSuggestion(text: expansion, isPrimary: true)
+            } else if lexicon.isKnown(word) {
+                middle = StripSuggestion(text: word, isPrimary: true)
+                left = StripSuggestion(text: others.isEmpty ? "" : others.removeFirst())
+            } else {
+                left = StripSuggestion(text: word, isVerbatim: true)
+                middle = StripSuggestion(text: others.isEmpty ? "" : others.removeFirst())
+            }
+            var right = StripSuggestion(text: others.first ?? "")
+            if settings.emojiSuggestions, let emoji = EmojiData.suggestions(for: word).first {
+                right = StripSuggestion(text: emoji, isEmoji: true)
+            }
+            strip.show(.suggestions([left, middle, right].filter { !$0.text.isEmpty }))
+            return
+        }
+
+        suggestionSet = nil
+        if settings.nextWord, !before.isEmpty, before.last == " " {
+            let prev = previousWord
+            var items = lexicon.predictions(after: prev, sentenceStart: atSentenceStart)
+                .map { StripSuggestion(text: shift.isUpper ? $0.prefix(1).uppercased() + $0.dropFirst() : $0) }
+            if items.count >= 2 { items[1].isPrimary = true; items.swapAt(0, 1) }
+            if settings.emojiSuggestions, let prev, let emoji = EmojiData.suggestions(for: prev).first, items.count >= 3 {
+                items[2] = StripSuggestion(text: emoji, isEmoji: true)
+            }
+            if !items.isEmpty { strip.show(.suggestions(Array(items.prefix(3)))); return }
+        }
+        strip.show(.toolbar)
+    }
+
+    private func pick(_ s: StripSuggestion) {
+        if s.isEmoji {
+            if !currentWord.isEmpty { proxy.insertText(" ") }
+            proxy.insertText(s.text)
+            EmojiPanel.recordRecent(s.text)
+            lastGlide = nil
+            updateSuggestions()
+            return
+        }
+        if let glide = lastGlide, before.hasSuffix(glide.word) {
+            deleteCharacters(glide.word.count)
+            let replacement = lexicon.matchCase(s.text, to: glide.word)
+            proxy.insertText(replacement)
+            lastGlide = (replacement, glide.alternatives.filter { $0 != s.text } + [glide.word], glide.spaceBefore)
+            if learningAllowed { lexicon.learn(replacement, previous: previousWord) }
+            updateSuggestions()
+            return
+        }
+        let word = currentWord
+        let previous = previousWord
+        deleteCharacters(word.count)
+        proxy.insertText(s.text + " ")
+        autoSpaceAfterPick = true
+        lastAutocorrect = nil
+        if s.isVerbatim { rejectedCorrections.insert(s.text.lowercased()) }
+        if learningAllowed { lexicon.learn(s.text, previous: previous, weight: s.isVerbatim ? 2 : 1) }
+        if shift == .on { shift = .off; rebuild() }
+        updateShiftForContext()
+        updateSuggestions()
+    }
+
+    // MARK: Glide
+
+    private func commitGlide(_ points: [CGPoint]) {
+        let previous = currentWord.isEmpty ? previousWord : currentWord
+        let words = GlideDecoder.decode(points: points, centers: keyboardView.letterCenters,
+                                        keyWidth: keyboardView.keyWidth, lexicon: lexicon, previous: previous)
+        guard var word = words.first else {
+            strip.show(.message("No match — try again"))
+            return
+        }
+        let capitalize = shift.isUpper || (settings.autoCapitalize && atSentenceStart && currentWord.isEmpty
+                                           && proxy.autocapitalizationType != UITextAutocapitalizationType.none)
+        if shift == .locked {
+            word = word.uppercased()
+        } else if capitalize {
+            word = word.prefix(1).uppercased() + word.dropFirst()
+        }
+        let last = before.last
+        let needsSpace = last != nil && last != " " && last != "\n" && !"([{\"'/@#".contains(last!)
+        proxy.insertText((needsSpace ? " " : "") + word)
+        let alternatives = words.dropFirst().map { shift == .locked ? $0.uppercased() : (capitalize ? $0.prefix(1).uppercased() + $0.dropFirst() : $0) }
+        lastGlide = (word, Array(alternatives), needsSpace)
+        lastAutocorrect = nil
+        autoSpaceAfterPick = false
+        if learningAllowed { lexicon.learn(word, previous: previous) }
+        if shift == .on { shift = .off; rebuild() }
+        updateSuggestions()
+    }
+
+    // MARK: Strip wiring
+
+    private func wireStrip() {
+        strip.onSuggestion = { [weak self] s in self?.pick(s) }
+        strip.onLongPress = { [weak self] s in
+            guard let self, !s.isEmoji, !s.isVerbatim else { return }
+            self.strip.show(.confirmRemove(s.text))
+        }
+        strip.onConfirmRemove = { [weak self] confirmed in
+            guard let self else { return }
+            if confirmed, let word = self.pendingRemoval { self.lexicon.block(word) }
+            self.updateSuggestions()
+        }
+        strip.onMenu = { [weak self] in
+            guard let self else { return }
+            self.setMode(self.mode == .menu ? .keys : .menu)
+        }
+        strip.onDismiss = { [weak self] in self?.dismissKeyboard() }
+        strip.onToolbar = { [weak self] action in self?.perform(action) }
+        strip.onPasteChip = { [weak self] in self?.pasteFromSystem() }
+    }
+
+    private var pendingRemoval: String? {
+        // The word shown in the confirm prompt is the last long-pressed suggestion.
+        strip.lastConfirmWord
+    }
+
+    private func perform(_ action: ToolbarAction) {
+        switch action {
+        case .emoji: setMode(.emoji)
+        case .clipboard: setMode(.clipboard)
+        case .textEdit: setMode(.textEdit)
+        case .oneHanded: setOneHanded(oneHanded == .off ? .right : .off); setMode(.keys)
+        case .themes: setMode(.themes)
+        case .settings: openContainerApp()
+        }
+    }
+
+    // MARK: Modes / panels
+
+    private func setMode(_ newMode: Mode) {
+        panel?.removeFromSuperview()
+        panel = nil
+        searchBar?.removeFromSuperview()
+        searchBar = nil
+        mode = newMode
+        strip.menuExpanded = newMode == .menu
+
+        switch newMode {
+        case .keys:
+            if page != .letters && page != .numberPad && page != .phonePad { page = .letters }
+            rebuild()
+        case .menu:
+            let p = MenuPanel(theme: theme, settings: settings)
+            p.onTile = { [weak self] tile in self?.handleMenu(tile) }
+            panel = p
+        case .emoji:
+            let p = EmojiPanel(theme: theme)
+            p.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
+            p.onDelete = { [weak self] in self?.proxy.deleteBackward() }
+            p.onABC = { [weak self] in self?.setMode(.keys) }
+            p.onSearch = { [weak self] in self?.setMode(.emojiSearch) }
+            panel = p
+        case .emojiSearch:
+            emojiQuery = ""
+            page = .letters
+            shift = .off
+            let bar = EmojiSearchBar(theme: theme)
+            bar.onCancel = { [weak self] in self?.setMode(.emoji) }
+            bar.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
+            root.addSubview(bar)
+            searchBar = bar
+            rebuild()
+            refreshEmojiSearch()
+        case .clipboard:
+            captureClipboard()
+            let p = ClipboardPanel(theme: theme, hasFullAccess: hasFullAccess, enabled: settings.clipboard)
+            p.onBack = { [weak self] in self?.setMode(.keys) }
+            p.onPaste = { [weak self] text in self?.insertFromPanel(text, emoji: false) }
+            panel = p
+        case .textEdit:
+            let p = TextEditPanel(theme: theme)
+            p.onBack = { [weak self] in self?.setMode(.keys) }
+            p.onAction = { [weak self] a in self?.edit(a) }
+            panel = p
+        case .themes:
+            let p = ThemePanel(theme: theme, current: ThemeID(rawValue: settings.themeID) ?? .system,
+                               borders: settings.keyBorders, dark: isDark)
+            p.onBack = { [weak self] in self?.setMode(.keys) }
+            p.onSelect = { [weak self] id in
+                guard let self else { return }
+                self.settings.themeID = id.rawValue
+                KeyboardSettings.set(id.rawValue, for: SettingKey.theme)
+                self.applyTheme()
+                self.setMode(.themes)
+            }
+            p.onBorders = { [weak self] on in
+                guard let self else { return }
+                self.settings.keyBorders = on
+                KeyboardSettings.set(on, for: SettingKey.keyBorders)
+                self.rebuild()
+            }
+            panel = p
+        }
+        if let panel {
+            panel.backgroundColor = .clear
+            root.addSubview(panel)
+        }
+        if newMode == .keys || newMode == .menu { updateSuggestions() }
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+    }
+
+    /// Text inserted from a panel ends any glide / auto-space state from the keys.
+    private func insertFromPanel(_ text: String, emoji: Bool) {
+        proxy.insertText(text)
+        if emoji { EmojiPanel.recordRecent(text) }
+        lastGlide = nil
+        lastAutocorrect = nil
+        autoSpaceAfterPick = false
+    }
+
+    private func handleMenu(_ tile: MenuTile) {
+        switch tile {
+        case .emoji: setMode(.emoji)
+        case .clipboard: setMode(.clipboard)
+        case .textEdit: setMode(.textEdit)
+        case .themes: setMode(.themes)
+        case .settings: openContainerApp()
+        case .oneHanded:
+            setOneHanded(oneHanded == .off ? .right : .off)
+            setMode(.keys)
+        case .numberRow:
+            settings.numberRow.toggle()
+            KeyboardSettings.set(settings.numberRow, for: SettingKey.numberRow)
+            setMode(.keys)
+        case .glide:
+            settings.glideTyping.toggle()
+            KeyboardSettings.set(settings.glideTyping, for: SettingKey.glideTyping)
+            setMode(.menu)
+        case .autocorrect:
+            settings.autoCorrect.toggle()
+            KeyboardSettings.set(settings.autoCorrect, for: SettingKey.autoCorrect)
+            setMode(.menu)
+        case .incognito:
+            settings.incognito.toggle()
+            KeyboardSettings.set(settings.incognito, for: SettingKey.incognito)
+            setMode(.menu)
+        }
+    }
+
+    private func refreshEmojiSearch() {
+        searchBar?.update(query: emojiQuery, results: emojiQuery.trimmingCharacters(in: .whitespaces).isEmpty
+                            ? EmojiPanel.recentOrDefault
+                            : EmojiData.search(emojiQuery.trimmingCharacters(in: .whitespaces)))
+    }
+
+    // MARK: Text editing
+
+    private func edit(_ action: EditAction) {
+        switch action {
+        case .left: proxy.adjustTextPosition(byCharacterOffset: -1)
+        case .right: proxy.adjustTextPosition(byCharacterOffset: 1)
+        case .wordLeft: proxy.adjustTextPosition(byCharacterOffset: -wordDeleteLength(in: before))
+        case .wordRight:
+            let after = proxy.documentContextAfterInput ?? ""
+            proxy.adjustTextPosition(byCharacterOffset: wordDeleteLength(in: String(after.reversed())))
+        case .lineStart:
+            let line = before.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
+            proxy.adjustTextPosition(byCharacterOffset: -line.count)
+        case .lineEnd:
+            let after = proxy.documentContextAfterInput ?? ""
+            let line = after.split(separator: "\n", omittingEmptySubsequences: false).first ?? ""
+            proxy.adjustTextPosition(byCharacterOffset: line.count)
+        case .copy, .cut:
+            guard let selected = proxy.selectedText, !selected.isEmpty else {
+                flash("Select text in the app first"); return
+            }
+            guard hasFullAccess else { flash("Copy needs Full Access"); return }
+            UIPasteboard.general.string = selected
+            rememberPasteboard()
+            if settings.clipboard { ClipboardStore.add(selected) }
+            if action == .cut { proxy.deleteBackward() }
+        case .paste:
+            pasteFromSystem()
+        case .delete:
+            proxy.deleteBackward()
+        case .selectWord:
+            // UITextDocumentProxy cannot set a selection range; best effort is to move to the word end.
+            let after = proxy.documentContextAfterInput ?? ""
+            let tail = after.prefix(while: Self.isWordChar).count
+            proxy.adjustTextPosition(byCharacterOffset: tail)
+            flash("iOS doesn't let keyboards select text")
+        }
+    }
+
+    private func flash(_ text: String) {
+        if let editPanel = panel as? TextEditPanel {
+            editPanel.flash(text)
+        } else {
+            strip.show(.message(text))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.updateSuggestions() }
+        }
+    }
+
+    // MARK: Clipboard
+
+    private func hasNewClipboardContent() -> Bool {
+        guard hasFullAccess, settings.clipboard else { return false }
+        let count = UIPasteboard.general.changeCount
+        return count != UserDefaults.standard.integer(forKey: Self.pasteboardCountKey) && UIPasteboard.general.hasStrings
+    }
+
+    private func rememberPasteboard() {
+        UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.pasteboardCountKey)
+    }
+
+    private func captureClipboard() {
+        guard hasNewClipboardContent(), let text = UIPasteboard.general.string else { return }
+        ClipboardStore.add(text)
+        rememberPasteboard()
+        strip.showsPasteChip = false
+    }
+
+    private func pasteFromSystem() {
+        guard hasFullAccess else { flash("Paste needs Full Access"); return }
+        guard let text = UIPasteboard.general.string else { return }
+        proxy.insertText(text)
+        if settings.clipboard { ClipboardStore.add(text) }
+        rememberPasteboard()
+        strip.showsPasteChip = false
+        updateSuggestions()
+    }
+
+    // MARK: Opening the app
+
+    private func openContainerApp() {
+        guard let url = URL(string: "fluxkeyboard://settings") else { return }
+        // Keyboards have no public API to open URLs; walk the responder chain to the host application.
+        var responder: UIResponder? = self
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        while let r = responder {
+            if r.responds(to: selector), NSStringFromClass(type(of: r)).contains("UIApplication") {
+                typealias OpenURL = @convention(c) (AnyObject, Selector, URL, [AnyHashable: Any], ((Bool) -> Void)?) -> Void
+                let imp = r.method(for: selector)
+                let fn = unsafeBitCast(imp, to: OpenURL.self)
+                fn(r, selector, url, [:], nil)
+                return
+            }
+            responder = r.next
+        }
+        strip.show(.message("Open the Flux Keyboard app for settings"))
+    }
+}
+
+// MARK: - Emoji search bar
+
+/// Shown above the letter keys while searching emoji; the keys type into the query.
+final class EmojiSearchBar: UIView {
+    var onCancel: (() -> Void)?
+    var onEmoji: ((String) -> Void)?
+    private let field = UILabel()
+    private let results = UIStackView()
+    private let scroll = UIScrollView()
+    private let theme: KeyboardTheme
+
+    init(theme: KeyboardTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        let pill = UIView()
+        pill.backgroundColor = theme.key
+        pill.layer.cornerRadius = 17
+        let icon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
+        icon.tintColor = theme.keyText.withAlphaComponent(0.6)
+        field.font = .systemFont(ofSize: 16)
+        field.textColor = theme.keyText
+        let cancel = UIButton(type: .system)
+        cancel.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
+        cancel.tintColor = theme.keyText.withAlphaComponent(0.5)
+        cancel.accessibilityLabel = "Close search"
+        cancel.addAction(UIAction { [weak self] _ in self?.onCancel?() }, for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [icon, field, cancel])
+        row.spacing = 8
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(row)
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pill)
+
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        results.spacing = 2
+        results.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(results)
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            pill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            pill.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            pill.heightAnchor.constraint(equalToConstant: 34),
+            row.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: pill.topAnchor),
+            row.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            scroll.topAnchor.constraint(equalTo: pill.bottomAnchor, constant: 4),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            results.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            results.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            results.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            results.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            results.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(query: String, results emoji: [String]) {
+        if query.isEmpty {
+            field.text = "Search emoji"
+            field.textColor = theme.keyText.withAlphaComponent(0.45)
+        } else {
+            field.text = query + "|"
+            field.textColor = theme.keyText
+        }
+        results.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if emoji.isEmpty, !query.isEmpty {
+            let l = UILabel()
+            l.text = "  No emoji found"
+            l.textColor = theme.stripText.withAlphaComponent(0.6)
+            l.font = .systemFont(ofSize: 14)
+            results.addArrangedSubview(l)
+        }
+        for e in emoji.prefix(40) {
+            let b = UIButton(type: .system)
+            b.setTitle(e, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 28)
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.addAction(UIAction { [weak self] _ in self?.onEmoji?(e) }, for: .touchUpInside)
+            results.addArrangedSubview(b)
+        }
+    }
+}

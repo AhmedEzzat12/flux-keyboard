@@ -1,0 +1,335 @@
+import UIKit
+
+struct SuggestionSet {
+    var typed: String
+    var candidates: [String]      // Best first, already cased like the typed word
+    var autocorrect: String?      // Applied on the next space/punctuation
+    var emoji: String?
+}
+
+/// Word knowledge for corrections, completions, predictions and glide typing.
+final class Lexicon {
+    static let shared = Lexicon()
+
+    private(set) var ranked: [String] = []
+    private var rank: [String: Int] = [:]
+    /// Apostrophe-free key -> preferred spelling ("dont" -> "don't").
+    private var contractionKeys: [String: String] = [:]
+    private var byFirst: [Character: [String]] = [:]
+    private(set) var learned = LearnedData()
+    private var personal: [PersonalEntry] = []
+    private var systemShortcuts: [String: String] = [:]
+    private var supplementaryWords: Set<String> = []
+    private let checker = UITextChecker()
+    private var unsavedChanges = 0
+    private var loaded = false
+    var blockOffensive = true
+
+    static let offensive: Set<String> = ["fuck", "fucking", "fucked", "shit", "bitch", "cunt", "asshole",
+                                         "bastard", "dick", "pussy", "slut", "whore", "motherfucker"]
+
+    // Typed without the apostrophe, these are always corrected.
+    private static let forcedContractions = [
+        "dont", "cant", "wont", "im", "ive", "youre", "theyre", "isnt", "doesnt", "didnt", "wasnt", "werent",
+        "couldnt", "wouldnt", "shouldnt", "hasnt", "havent", "hadnt", "thats", "whats", "theres", "heres",
+        "youve", "youll", "itll", "wouldve", "couldve", "shouldve", "arent", "aint", "hes", "shes", "weve",
+        "theyve", "theyll", "youd", "wheres", "whos", "hows", "yall", "lets",
+    ]
+
+    func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        ranked = WordList.ranked.split(separator: " ").map(String.init)
+        for (i, w) in ranked.enumerated() where rank[w.lowercased()] == nil {
+            rank[w.lowercased()] = i
+            if w.contains("'") { contractionKeys[w.lowercased().replacingOccurrences(of: "'", with: "")] = w }
+            if let f = w.lowercased().first { byFirst[f, default: []].append(w) }
+        }
+        reloadUserData()
+    }
+
+    func reloadUserData() {
+        learned = SharedFile.load(LearnedData.self, from: SharedFile.learned) ?? LearnedData()
+        personal = SharedFile.load([PersonalEntry].self, from: SharedFile.personal) ?? []
+    }
+
+    func addSupplementary(_ lexicon: UILexicon) {
+        for entry in lexicon.entries {
+            let input = entry.userInput, doc = entry.documentText
+            if input.lowercased() != doc.lowercased() {
+                systemShortcuts[input.lowercased()] = doc
+            } else {
+                supplementaryWords.insert(doc.lowercased())
+            }
+        }
+    }
+
+    // MARK: Scoring
+
+    /// Log-probability-like score; higher is more likely.
+    func score(_ word: String, previous: String? = nil) -> Double {
+        let lower = word.lowercased()
+        var s: Double
+        if let r = rank[lower] {
+            s = -log(Double(r) + 60)
+        } else if personal.contains(where: { $0.word.lowercased() == lower }) || supplementaryWords.contains(lower) {
+            s = -log(400)
+        } else {
+            s = -log(30000)
+        }
+        if let c = learned.unigrams[lower] { s += log(1 + Double(c)) * 0.9 }
+        if let prev = previous?.lowercased() {
+            if let c = learned.bigrams[prev]?[lower] { s += log(1 + Double(c)) * 1.6 }
+            if let list = Bigrams.table[prev], let i = list.firstIndex(of: lower) { s += 2.2 - Double(i) * 0.25 }
+        }
+        return s
+    }
+
+    func isBlocked(_ word: String) -> Bool {
+        let lower = word.lowercased()
+        return learned.blocked.contains(lower) || (blockOffensive && Self.offensive.contains(lower))
+    }
+
+    func isKnown(_ word: String) -> Bool {
+        let lower = word.lowercased()
+        if rank[lower] != nil || supplementaryWords.contains(lower) { return true }
+        if (learned.unigrams[lower] ?? 0) >= 2 { return true }
+        if personal.contains(where: { $0.word.lowercased() == lower }) { return true }
+        if Self.forcedContractions.contains(lower) { return false }
+        let range = NSRange(location: 0, length: (word as NSString).length)
+        let miss = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: "en_US")
+        return miss.location == NSNotFound
+    }
+
+    // MARK: Suggestions
+
+    func shortcut(for typed: String) -> String? {
+        let lower = typed.lowercased()
+        if let p = personal.first(where: { !$0.shortcut.isEmpty && $0.shortcut.lowercased() == lower }) { return p.word }
+        return systemShortcuts[lower]
+    }
+
+    func suggestions(for typed: String, previous: String?) -> SuggestionSet {
+        loadIfNeeded()
+        let lower = typed.lowercased()
+        var scored: [String: Double] = [:]
+        func offer(_ w: String, _ s: Double) {
+            let k = w.lowercased()
+            guard k != lower, !isBlocked(k) else { return }
+            if s > (scored[k] ?? -.infinity) { scored[k] = s }
+        }
+
+        // Completions
+        if let first = lower.first {
+            var found = 0
+            for w in byFirst[first] ?? [] where w.count > lower.count && w.lowercased().hasPrefix(lower) {
+                offer(w, score(w, previous: previous) - 0.15 * Double(w.count - lower.count))
+                found += 1
+                if found > 40 { break }
+            }
+        }
+        for (w, c) in learned.unigrams where c >= 2 && w.count > lower.count && w.hasPrefix(lower) {
+            offer(w, score(w, previous: previous))
+        }
+        for p in personal where p.word.lowercased().hasPrefix(lower) && p.word.count > lower.count {
+            offer(p.word, score(p.word, previous: previous) + 0.5)
+        }
+        // Apple's dictionary fills in completions our word list doesn't cover.
+        if scored.count < 3, lower.count >= 2 {
+            let range = NSRange(location: 0, length: (lower as NSString).length)
+            let extra = checker.completions(forPartialWordRange: range, in: lower, language: "en_US") ?? []
+            for (i, w) in extra.prefix(5).enumerated() { offer(w, -log(8000) - Double(i) * 0.1) }
+        }
+
+        // Corrections
+        let known = isKnown(typed)
+        var corrections: [(String, Double, Double)] = []
+        if lower.count >= 2 {
+            let maxCost: Double = lower.count <= 3 ? 1.0 : (lower.count <= 6 ? 1.6 : 2.2)
+            var pool = byFirst[lower.first!] ?? []
+            for n in Proximity.neighbors(of: lower.first!) { pool += byFirst[n] ?? [] }
+            for w in pool where abs(w.count - lower.count) <= 2 {
+                let k = w.lowercased().replacingOccurrences(of: "'", with: "")
+                let cost = Proximity.editCost(lower.replacingOccurrences(of: "'", with: ""), k, limit: maxCost)
+                if cost <= maxCost {
+                    corrections.append((w, score(w, previous: previous) - cost * 2.6, cost))
+                }
+            }
+            if !known {
+                let range = NSRange(location: 0, length: (typed as NSString).length)
+                for g in (checker.guesses(forWordRange: range, in: lower, language: "en_US") ?? []).prefix(4)
+                    where !g.contains(" ") {
+                    let cost = Proximity.editCost(lower, g.lowercased(), limit: 3)
+                    corrections.append((g, score(g, previous: previous) - cost * 2.6, cost))
+                }
+            }
+            for (w, s, _) in corrections { offer(w, s + 0.3) }
+        }
+        if let fixed = contractionKeys[lower] { offer(fixed, 5) }
+        if lower == "i" { offer("I", 5) }
+
+        var ranking = scored.sorted { $0.value > $1.value }.map { $0.key }
+        // Prefer the stored casing ("I'm", proper nouns) where we have one.
+        ranking = ranking.map { k in ranked[safe: rank[k] ?? -1] ?? personal.first { $0.word.lowercased() == k }?.word ?? k }
+
+        var autocorrect: String?
+        if let fixed = contractionKeys[lower], Self.forcedContractions.contains(lower) {
+            autocorrect = fixed
+        } else if lower == "i" {
+            autocorrect = "I"
+        } else if !known, lower.count >= 2, let best = ranking.first {
+            // The best candidate overall wins, whether it is a spelling fix or a completion.
+            let bestLower = best.lowercased()
+            let allowed: Bool
+            if bestLower.hasPrefix(lower) {
+                allowed = bestLower.count - lower.count <= 3
+            } else {
+                let cost = corrections.first { $0.0.lowercased() == bestLower }?.2 ?? 9
+                allowed = cost <= (lower.count <= 3 ? 1.0 : 2.0)
+            }
+            if allowed { autocorrect = matchCase(best, to: typed) }
+        }
+
+        var candidates = ranking.prefix(6).map { matchCase($0, to: typed) }
+        if let auto = autocorrect {
+            candidates.removeAll { $0 == auto }
+            candidates.insert(auto, at: 0)
+        }
+        return SuggestionSet(typed: typed, candidates: Array(candidates), autocorrect: autocorrect,
+                             emoji: nil)
+    }
+
+    func predictions(after previous: String?, sentenceStart: Bool) -> [String] {
+        loadIfNeeded()
+        if sentenceStart || previous == nil {
+            return ["I", "The", "Thanks", "Hi", "OK", "Yes"]
+        }
+        let prev = previous!.lowercased()
+        var scored: [String: Double] = [:]
+        for (w, c) in learned.bigrams[prev] ?? [:] { scored[w] = log(1 + Double(c)) * 1.6 + 1 }
+        for (i, w) in (Bigrams.table[prev] ?? []).enumerated() {
+            scored[w] = max(scored[w] ?? -.infinity, 2.2 - Double(i) * 0.25)
+        }
+        if scored.count < 3 {
+            for w in ["the", "to", "and", "a", "of", "in", "is", "it", "you", "that"] where scored[w] == nil {
+                scored[w] = -Double(scored.count)
+            }
+        }
+        let top: [String] = scored.filter { !isBlocked($0.key) }
+            .sorted { $0.value > $1.value }
+            .prefix(3).map { $0.key }
+        return top.map { (k: String) -> String in
+            if k == "i" { return "I" }
+            if let r = rank[k], let stored = ranked[safe: r] { return stored }
+            return k
+        }
+    }
+
+    // MARK: Glide candidates
+
+    func glideCandidates(first: Set<Character>, last: Set<Character>) -> [String] {
+        loadIfNeeded()
+        var out: [String] = []
+        for f in first {
+            for w in byFirst[f] ?? [] {
+                let letters = w.lowercased().filter { $0.isLetter }
+                if letters.count >= 2, let l = letters.last, last.contains(l) { out.append(w) }
+            }
+        }
+        for (w, c) in learned.unigrams where c >= 2 && rank[w] == nil {
+            let letters = w.filter { $0.isLetter }
+            if let f = letters.first, let l = letters.last, first.contains(f), last.contains(l) { out.append(w) }
+        }
+        for p in personal {
+            let letters = p.word.lowercased().filter { $0.isLetter }
+            if let f = letters.first, let l = letters.last, first.contains(f), last.contains(l) { out.append(p.word) }
+        }
+        return out.filter { !isBlocked($0) }
+    }
+
+    // MARK: Learning
+
+    func learn(_ word: String, previous: String?, weight: Int = 1) {
+        let lower = word.lowercased()
+        guard lower.count > 1 || lower == "a" || lower == "i", lower.contains(where: { $0.isLetter }) else { return }
+        learned.unigrams[lower, default: 0] += weight
+        if let prev = previous?.lowercased() {
+            learned.bigrams[prev, default: [:]][lower, default: 0] += weight
+        }
+        learned.blocked.remove(lower)
+        unsavedChanges += 1
+        if unsavedChanges >= 15 { save() }
+    }
+
+    func block(_ word: String) {
+        learned.blocked.insert(word.lowercased())
+        learned.unigrams[word.lowercased()] = nil
+        save()
+    }
+
+    func save() {
+        guard unsavedChanges > 0 || !learned.blocked.isEmpty else { return }
+        unsavedChanges = 0
+        SharedFile.save(learned, to: SharedFile.learned)
+    }
+
+    // MARK: Helpers
+
+    func matchCase(_ word: String, to typed: String) -> String {
+        guard let f = typed.first else { return word }
+        if typed.count > 1 && typed == typed.uppercased() && typed != typed.lowercased() { return word.uppercased() }
+        if f.isUppercase { return word.prefix(1).uppercased() + word.dropFirst() }
+        return word
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+/// QWERTY key adjacency for typo-aware edit distance.
+enum Proximity {
+    private static let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+    private static let positions: [Character: CGPoint] = {
+        var map: [Character: CGPoint] = [:]
+        for (r, row) in rows.enumerated() {
+            for (c, ch) in row.enumerated() { map[ch] = CGPoint(x: CGFloat(c) + CGFloat(r) * 0.5, y: CGFloat(r)) }
+        }
+        return map
+    }()
+
+    static func neighbors(of c: Character) -> [Character] {
+        guard let p = positions[c] else { return [] }
+        return positions.filter { $0.key != c && hypot($0.value.x - p.x, $0.value.y - p.y) < 1.3 }.map { $0.key }
+    }
+
+    static func substitutionCost(_ a: Character, _ b: Character) -> Double {
+        if a == b { return 0 }
+        guard let pa = positions[a], let pb = positions[b] else { return 1 }
+        let d = hypot(pa.x - pb.x, pa.y - pb.y)
+        return d < 1.3 ? 0.45 : 1.0
+    }
+
+    /// Damerau-Levenshtein distance with cheaper substitutions for neighbouring keys.
+    static func editCost(_ a: String, _ b: String, limit: Double) -> Double {
+        let s = Array(a), t = Array(b)
+        if s.isEmpty { return Double(t.count) }
+        if t.isEmpty { return Double(s.count) }
+        var prev2 = [Double](repeating: 0, count: t.count + 1)
+        var prev = (0...t.count).map(Double.init)
+        var cur = [Double](repeating: 0, count: t.count + 1)
+        for i in 1...s.count {
+            cur[0] = Double(i)
+            var rowMin = cur[0]
+            for j in 1...t.count {
+                var v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + substitutionCost(s[i - 1], t[j - 1]))
+                if i > 1, j > 1, s[i - 1] == t[j - 2], s[i - 2] == t[j - 1] { v = min(v, prev2[j - 2] + 0.6) }
+                cur[j] = v
+                rowMin = min(rowMin, v)
+            }
+            if rowMin > limit { return rowMin }
+            prev2 = prev; prev = cur
+        }
+        return prev[t.count]
+    }
+}

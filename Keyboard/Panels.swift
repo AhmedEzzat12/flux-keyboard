@@ -1,0 +1,745 @@
+import UIKit
+
+// MARK: - Shared header
+
+final class PanelHeader: UIView {
+    let backButton = UIButton(type: .system)
+    let titleLabel = UILabel()
+    let accessoryContainer = UIStackView()
+
+    init(title: String, theme: KeyboardTheme, onBack: @escaping () -> Void) {
+        super.init(frame: .zero)
+        backButton.setImage(UIImage(systemName: "chevron.left",
+                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
+        backButton.tintColor = theme.stripText
+        backButton.accessibilityLabel = "Back"
+        backButton.addAction(UIAction { _ in onBack() }, for: .touchUpInside)
+        titleLabel.text = title
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        titleLabel.textColor = theme.stripText
+        accessoryContainer.spacing = 8
+        accessoryContainer.alignment = .center
+        let stack = UIStackView(arrangedSubviews: [backButton, titleLabel, UIView(), accessoryContainer])
+        stack.spacing = 6
+        stack.alignment = .center
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            backButton.widthAnchor.constraint(equalToConstant: 40),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            heightAnchor.constraint(equalToConstant: 44),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+// MARK: - Emoji
+
+final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
+    var onEmoji: ((String) -> Void)?
+    var onDelete: (() -> Void)?
+    var onABC: (() -> Void)?
+    var onSearch: (() -> Void)?
+
+    private enum Mode { case emoji, kaomoji }
+    private var mode: Mode = .emoji
+    private let theme: KeyboardTheme
+    private var sections: [(title: String, items: [String])] = []
+    private var collection: UICollectionView!
+    private let categoryBar = UIStackView()
+    private var categoryButtons: [UIButton] = []
+    private var tonePopup: UIView?
+    private var deleteTimer: Timer?
+
+    static let recentKey = "recentEmoji"
+    static let toneKey = "emojiTones"
+
+    init(theme: KeyboardTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        buildSections()
+
+        // Top row: search + emoji / emoticon switch
+        var searchConfig = UIButton.Configuration.gray()
+        searchConfig.image = UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))
+        searchConfig.title = "Search emoji"
+        searchConfig.imagePadding = 6
+        searchConfig.cornerStyle = .capsule
+        searchConfig.buttonSize = .small
+        searchConfig.baseForegroundColor = theme.stripText.withAlphaComponent(0.7)
+        let search = UIButton(configuration: searchConfig, primaryAction: UIAction { [weak self] _ in self?.onSearch?() })
+        search.contentHorizontalAlignment = .leading
+        let segment = UISegmentedControl(items: [UIImage(systemName: "face.smiling")!, ":-)"])
+        segment.selectedSegmentIndex = 0
+        segment.addAction(UIAction { [weak self, weak segment] _ in
+            self?.mode = segment?.selectedSegmentIndex == 1 ? .kaomoji : .emoji
+            self?.buildSections()
+            self?.collection.reloadData()
+            self?.categoryBar.isHidden = self?.mode == .kaomoji
+        }, for: .valueChanged)
+        segment.widthAnchor.constraint(equalToConstant: 100).isActive = true
+        let top = UIStackView(arrangedSubviews: [search, segment])
+        top.spacing = 8
+        top.alignment = .center
+
+        // Grid
+        let layout = UICollectionViewCompositionalLayout { [weak self] section, env in
+            let kaomoji = self?.mode == .kaomoji
+            let itemSize = NSCollectionLayoutSize(widthDimension: kaomoji ? .estimated(80) : .fractionalWidth(1.0 / 8),
+                                                  heightDimension: .absolute(kaomoji ? 40 : 44))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(kaomoji ? 40 : 44))
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item])
+            group.interItemSpacing = kaomoji ? .fixed(6) : nil
+            let s = NSCollectionLayoutSection(group: group)
+            s.interGroupSpacing = kaomoji ? 6 : 0
+            s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 8, trailing: 6)
+            let header = NSCollectionLayoutBoundarySupplementaryItem(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(24)),
+                elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)
+            header.pinToVisibleBounds = true
+            s.boundarySupplementaryItems = [header]
+            return s
+        }
+        collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collection.backgroundColor = .clear
+        collection.dataSource = self
+        collection.delegate = self
+        collection.register(TextCell.self, forCellWithReuseIdentifier: "cell")
+        collection.register(HeaderView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+                            withReuseIdentifier: "header")
+        collection.showsVerticalScrollIndicator = false
+        collection.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:))))
+
+        // Bottom bar: ABC, categories, delete
+        let abc = UIButton(type: .system)
+        abc.setTitle("ABC", for: .normal)
+        abc.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        abc.tintColor = theme.stripText
+        abc.addAction(UIAction { [weak self] _ in self?.onABC?() }, for: .touchUpInside)
+        abc.widthAnchor.constraint(equalToConstant: 48).isActive = true
+
+        categoryBar.distribution = .fillEqually
+        rebuildCategoryButtons()
+
+        let delete = UIButton(type: .system)
+        delete.setImage(UIImage(systemName: "delete.left"), for: .normal)
+        delete.tintColor = theme.stripText
+        delete.accessibilityLabel = "Delete"
+        delete.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        delete.addAction(UIAction { [weak self] _ in
+            self?.onDelete?()
+            self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+                self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.onDelete?() }
+            }
+        }, for: .touchDown)
+        delete.addAction(UIAction { [weak self] _ in self?.deleteTimer?.invalidate() },
+                         for: [.touchUpInside, .touchUpOutside, .touchCancel])
+
+        let bottom = UIStackView(arrangedSubviews: [abc, categoryBar, delete])
+        bottom.alignment = .fill
+
+        let stack = UIStackView(arrangedSubviews: [top, collection, bottom])
+        stack.axis = .vertical
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            top.heightAnchor.constraint(equalToConstant: 40),
+            bottom.heightAnchor.constraint(equalToConstant: 40),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func rebuildCategoryButtons() {
+        categoryButtons.forEach { $0.removeFromSuperview() }
+        categoryButtons = []
+        for (i, section) in sections.enumerated() {
+            let symbol = i == 0 && section.title == "Recent" ? "clock"
+                : EmojiData.categories.first { $0.title == section.title }?.symbol ?? "circle"
+            let b = UIButton(type: .system)
+            b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15)), for: .normal)
+            b.tintColor = theme.stripText.withAlphaComponent(0.6)
+            b.accessibilityLabel = section.title
+            b.addAction(UIAction { [weak self] _ in
+                guard let self, self.collection.numberOfSections > i else { return }
+                if self.collection.numberOfItems(inSection: i) > 0 {
+                    self.collection.scrollToItem(at: IndexPath(item: 0, section: i), at: .top, animated: false)
+                    self.collection.contentOffset.y -= 24
+                    self.collection.contentOffset.y = max(0, self.collection.contentOffset.y)
+                }
+            }, for: .touchUpInside)
+            categoryBar.addArrangedSubview(b)
+            categoryButtons.append(b)
+        }
+    }
+
+    private func buildSections() {
+        switch mode {
+        case .emoji:
+            let tones = UserDefaults.standard.dictionary(forKey: Self.toneKey) as? [String: String] ?? [:]
+            var s: [(String, [String])] = []
+            s.append(("Recent", Self.recentOrDefault))
+            for c in EmojiData.categories { s.append((c.title, c.emoji.map { tones[$0] ?? $0 })) }
+            sections = s
+        case .kaomoji:
+            sections = Kaomoji.groups.map { ($0.0, $0.1) }
+        }
+    }
+
+    static var recentOrDefault: [String] {
+        let recent = UserDefaults.standard.stringArray(forKey: recentKey) ?? []
+        return recent.isEmpty ? ["😂", "❤️", "👍", "😊", "🙏", "😭", "🥰", "🔥", "😍", "🎉", "😅", "👏"] : recent
+    }
+
+    static func recordRecent(_ emoji: String) {
+        var recent = UserDefaults.standard.stringArray(forKey: recentKey) ?? []
+        recent.removeAll { $0 == emoji }
+        recent.insert(emoji, at: 0)
+        UserDefaults.standard.set(Array(recent.prefix(32)), forKey: recentKey)
+    }
+
+    func numberOfSections(in collectionView: UICollectionView) -> Int { sections.count }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        sections[section].items.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cell", for: indexPath) as! TextCell
+        let text = sections[indexPath.section].items[indexPath.item]
+        cell.configure(text: text, emoji: mode == .emoji, theme: theme,
+                       hasTones: mode == .emoji && EmojiData.skinToneBases.contains(baseEmoji(text)))
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String,
+                        at indexPath: IndexPath) -> UICollectionReusableView {
+        let v = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "header", for: indexPath) as! HeaderView
+        v.label.text = sections[indexPath.section].title
+        v.label.textColor = theme.stripText.withAlphaComponent(0.6)
+        return v
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let text = sections[indexPath.section].items[indexPath.item]
+        dismissTones()
+        onEmoji?(text)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        dismissTones()
+        guard mode == .emoji, let first = collection.indexPathsForVisibleItems.min() else { return }
+        for (i, b) in categoryButtons.enumerated() {
+            b.tintColor = i == first.section ? theme.accent : theme.stripText.withAlphaComponent(0.6)
+        }
+    }
+
+    private func baseEmoji(_ e: String) -> String {
+        let scalars = e.unicodeScalars.filter { !(0x1F3FB...0x1F3FF).contains($0.value) }
+        let base = String(String.UnicodeScalarView(scalars))
+        if EmojiData.skinToneBases.contains(base) { return base }
+        return EmojiData.skinToneBases.first { $0.replacingOccurrences(of: "\u{FE0F}", with: "") == base } ?? base
+    }
+
+    // Skin tone picker
+    @objc private func longPress(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, mode == .emoji,
+              let ip = collection.indexPathForItem(at: g.location(in: collection)),
+              let cell = collection.cellForItem(at: ip) else { return }
+        let base = baseEmoji(sections[ip.section].items[ip.item])
+        let variants = EmojiData.skinToneVariants(of: base)
+        guard !variants.isEmpty else { return }
+        dismissTones()
+        let popup = UIStackView()
+        popup.backgroundColor = theme.popup.withAlphaComponent(1)
+        popup.layer.cornerRadius = 10
+        popup.layer.shadowOpacity = 0.25
+        popup.layer.shadowRadius = 4
+        popup.layer.shadowOffset = CGSize(width: 0, height: 1)
+        popup.isLayoutMarginsRelativeArrangement = true
+        popup.layoutMargins = UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 4)
+        for v in variants {
+            let b = UIButton(type: .system)
+            b.setTitle(v, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 30)
+            b.addAction(UIAction { [weak self] _ in
+                var tones = UserDefaults.standard.dictionary(forKey: Self.toneKey) as? [String: String] ?? [:]
+                tones[base] = v
+                UserDefaults.standard.set(tones, forKey: Self.toneKey)
+                self?.dismissTones()
+                self?.onEmoji?(v)
+                self?.buildSections()
+                self?.collection.reloadData()
+            }, for: .touchUpInside)
+            popup.addArrangedSubview(b)
+        }
+        let width = CGFloat(variants.count) * 44 + 8
+        let cellFrame = cell.convert(cell.bounds, to: self)
+        var x = cellFrame.midX - width / 2
+        x = min(max(4, x), bounds.width - width - 4)
+        popup.frame = CGRect(x: x, y: max(0, cellFrame.minY - 50), width: width, height: 48)
+        addSubview(popup)
+        tonePopup = popup
+    }
+
+    private func dismissTones() {
+        tonePopup?.removeFromSuperview()
+        tonePopup = nil
+    }
+
+    final class TextCell: UICollectionViewCell {
+        let label = UILabel()
+        private let toneMark = UIView()
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            label.textAlignment = .center
+            label.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview(label)
+            toneMark.translatesAutoresizingMaskIntoConstraints = false
+            toneMark.layer.cornerRadius = 1.5
+            contentView.addSubview(toneMark)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
+                label.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
+                label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+                toneMark.widthAnchor.constraint(equalToConstant: 3), toneMark.heightAnchor.constraint(equalToConstant: 3),
+                toneMark.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -3),
+                toneMark.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -3),
+            ])
+            contentView.layer.cornerRadius = 8
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        func configure(text: String, emoji: Bool, theme: KeyboardTheme, hasTones: Bool) {
+            label.text = text
+            label.font = emoji ? .systemFont(ofSize: 30) : .systemFont(ofSize: 16)
+            label.textColor = theme.keyText
+            contentView.backgroundColor = emoji ? .clear : theme.key
+            toneMark.backgroundColor = theme.stripText.withAlphaComponent(0.35)
+            toneMark.isHidden = !hasTones
+        }
+        override var isHighlighted: Bool {
+            didSet { contentView.alpha = isHighlighted ? 0.5 : 1 }
+        }
+    }
+
+    final class HeaderView: UICollectionReusableView {
+        let label = UILabel()
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            label.font = .systemFont(ofSize: 12, weight: .semibold)
+            label.frame = bounds.insetBy(dx: 8, dy: 0)
+            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(label)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+    }
+}
+
+// MARK: - Clipboard
+
+final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
+    var onPaste: ((String) -> Void)?
+    var onBack: (() -> Void)?
+    private var items: [ClipboardItem] = []
+    private var collection: UICollectionView!
+    private let empty = UILabel()
+    private let theme: KeyboardTheme
+
+    init(theme: KeyboardTheme, hasFullAccess: Bool, enabled: Bool) {
+        self.theme = theme
+        super.init(frame: .zero)
+        let header = PanelHeader(title: "Clipboard", theme: theme) { [weak self] in self?.onBack?() }
+        let toggle = UISwitch()
+        toggle.isOn = enabled
+        toggle.onTintColor = theme.accent
+        toggle.isEnabled = hasFullAccess
+        toggle.addAction(UIAction { [weak self, weak toggle] _ in
+            KeyboardSettings.set(toggle?.isOn ?? false, for: SettingKey.clipboard)
+            if toggle?.isOn == false { ClipboardStore.save(ClipboardStore.load().filter(\.pinned)) }
+            self?.reload(enabled: toggle?.isOn ?? false, hasFullAccess: hasFullAccess)
+        }, for: .valueChanged)
+        header.accessoryContainer.addArrangedSubview(toggle)
+
+        let layout = UICollectionViewCompositionalLayout { _, _ in
+            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(0.5),
+                                                                                 heightDimension: .absolute(64)))
+            item.contentInsets = NSDirectionalEdgeInsets(top: 3, leading: 3, bottom: 3, trailing: 3)
+            let group = NSCollectionLayoutGroup.horizontal(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(64)),
+                subitems: [item])
+            let section = NSCollectionLayoutSection(group: group)
+            section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 6, trailing: 6)
+            return section
+        }
+        collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collection.backgroundColor = .clear
+        collection.dataSource = self
+        collection.delegate = self
+        collection.register(ClipCell.self, forCellWithReuseIdentifier: "clip")
+
+        empty.numberOfLines = 0
+        empty.textAlignment = .center
+        empty.font = .systemFont(ofSize: 15)
+        empty.textColor = theme.stripText.withAlphaComponent(0.6)
+
+        let stack = UIStackView(arrangedSubviews: [header, collection])
+        stack.axis = .vertical
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        empty.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(empty)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            empty.centerXAnchor.constraint(equalTo: centerXAnchor),
+            empty.centerYAnchor.constraint(equalTo: collection.centerYAnchor),
+            empty.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.8),
+        ])
+        reload(enabled: enabled, hasFullAccess: hasFullAccess)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func reload(enabled: Bool, hasFullAccess: Bool) {
+        items = enabled && hasFullAccess ? ClipboardStore.load() : []
+        items.sort { ($0.pinned ? 1 : 0, $0.date) > ($1.pinned ? 1 : 0, $1.date) }
+        collection.reloadData()
+        if !hasFullAccess {
+            empty.text = "Turn on Allow Full Access in Settings › Keyboards to use the clipboard."
+        } else if !enabled {
+            empty.text = "Turn on the clipboard to save text and images you copy."
+        } else {
+            empty.text = "Copied text will appear here. Unpinned items are removed after 1 hour."
+        }
+        empty.isHidden = !items.isEmpty
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "clip", for: indexPath) as! ClipCell
+        let item = items[indexPath.item]
+        cell.configure(item, theme: theme, menu: UIMenu(children: [
+            UIAction(title: item.pinned ? "Unpin" : "Pin", image: UIImage(systemName: item.pinned ? "pin.slash" : "pin")) {
+                [weak self] _ in self?.mutate(item.id) { $0.pinned.toggle() }
+            },
+            UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                self?.remove(item.id)
+            },
+        ]))
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        onPaste?(items[indexPath.item].text)
+    }
+
+    private func mutate(_ id: UUID, _ change: (inout ClipboardItem) -> Void) {
+        var all = ClipboardStore.load()
+        if let i = all.firstIndex(where: { $0.id == id }) { change(&all[i]) }
+        ClipboardStore.save(all)
+        reload(enabled: true, hasFullAccess: true)
+    }
+
+    private func remove(_ id: UUID) {
+        ClipboardStore.save(ClipboardStore.load().filter { $0.id != id })
+        reload(enabled: true, hasFullAccess: true)
+    }
+
+    final class ClipCell: UICollectionViewCell {
+        private let label = UILabel()
+        private let pin = UIImageView(image: UIImage(systemName: "pin.fill"))
+        private let more = UIButton(type: .system)
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            contentView.layer.cornerRadius = 10
+            label.numberOfLines = 2
+            label.font = .systemFont(ofSize: 14)
+            more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13)), for: .normal)
+            more.showsMenuAsPrimaryAction = true
+            pin.contentMode = .scaleAspectFit
+            [label, pin, more].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; contentView.addSubview($0) }
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+                label.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -2),
+                label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+                more.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+                more.topAnchor.constraint(equalTo: contentView.topAnchor),
+                more.widthAnchor.constraint(equalToConstant: 32), more.heightAnchor.constraint(equalToConstant: 32),
+                pin.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+                pin.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+                pin.widthAnchor.constraint(equalToConstant: 11), pin.heightAnchor.constraint(equalToConstant: 11),
+            ])
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        func configure(_ item: ClipboardItem, theme: KeyboardTheme, menu: UIMenu) {
+            label.text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            label.textColor = theme.keyText
+            contentView.backgroundColor = theme.key
+            pin.isHidden = !item.pinned
+            pin.tintColor = theme.accent
+            more.tintColor = theme.keyText.withAlphaComponent(0.6)
+            more.menu = menu
+        }
+        override var isHighlighted: Bool { didSet { contentView.alpha = isHighlighted ? 0.6 : 1 } }
+    }
+}
+
+// MARK: - Text editing
+
+enum EditAction {
+    case left, right, wordLeft, wordRight, lineStart, lineEnd, copy, cut, paste, delete, selectWord
+}
+
+final class TextEditPanel: UIView {
+    var onAction: ((EditAction) -> Void)?
+    var onBack: (() -> Void)?
+    private var repeatTimer: Timer?
+    private var header: PanelHeader!
+
+    func flash(_ text: String) {
+        header.titleLabel.text = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.header.titleLabel.text = "Text editing" }
+    }
+
+    init(theme: KeyboardTheme) {
+        super.init(frame: .zero)
+        let header = PanelHeader(title: "Text editing", theme: theme) { [weak self] in self?.onBack?() }
+        self.header = header
+        func button(_ symbol: String, _ title: String?, _ action: EditAction, repeats: Bool = false) -> UIButton {
+            var c = UIButton.Configuration.filled()
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))
+            c.title = title
+            c.imagePlacement = .top
+            c.imagePadding = 4
+            c.baseBackgroundColor = theme.key
+            c.baseForegroundColor = theme.keyText
+            c.cornerStyle = .medium
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+                var a = $0; a.font = .systemFont(ofSize: 12); return a
+            }
+            let b = UIButton(configuration: c)
+            b.accessibilityLabel = title ?? symbol
+            b.addAction(UIAction { [weak self] _ in
+                self?.onAction?(action)
+                guard repeats else { return }
+                self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+                    self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { [weak self] _ in
+                        self?.onAction?(action)
+                    }
+                }
+            }, for: .touchDown)
+            b.addAction(UIAction { [weak self] _ in self?.repeatTimer?.invalidate() },
+                        for: [.touchUpInside, .touchUpOutside, .touchCancel])
+            return b
+        }
+        func row(_ views: [UIView]) -> UIStackView {
+            let s = UIStackView(arrangedSubviews: views)
+            s.spacing = 6
+            s.distribution = .fillEqually
+            return s
+        }
+        let grid = UIStackView(arrangedSubviews: [
+            row([button("arrow.left.to.line", "Line start", .lineStart), button("chevron.left", nil, .left, repeats: true),
+                 button("chevron.right", nil, .right, repeats: true), button("arrow.right.to.line", "Line end", .lineEnd)]),
+            row([button("chevron.left.2", "Word", .wordLeft, repeats: true), button("text.cursor", "Select word", .selectWord),
+                 button("chevron.right.2", "Word", .wordRight, repeats: true)]),
+            row([button("scissors", "Cut", .cut), button("doc.on.doc", "Copy", .copy),
+                 button("doc.on.clipboard", "Paste", .paste), button("delete.left", "Delete", .delete, repeats: true)]),
+        ])
+        grid.axis = .vertical
+        grid.spacing = 6
+        grid.distribution = .fillEqually
+        let stack = UIStackView(arrangedSubviews: [header, grid])
+        stack.axis = .vertical
+        stack.spacing = 4
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)
+        grid.isLayoutMarginsRelativeArrangement = true
+        grid.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+// MARK: - Tools menu
+
+enum MenuTile: CaseIterable {
+    case emoji, clipboard, textEdit, oneHanded, themes, numberRow, glide, autocorrect, incognito, settings
+}
+
+final class MenuPanel: UIView {
+    var onTile: ((MenuTile) -> Void)?
+
+    init(theme: KeyboardTheme, settings: KeyboardSettings) {
+        super.init(frame: .zero)
+        func tile(_ t: MenuTile) -> UIView {
+            let (symbol, title, isOn): (String, String, Bool?) = {
+                switch t {
+                case .emoji: return ("face.smiling", "Emoji", nil)
+                case .clipboard: return ("list.clipboard", "Clipboard", nil)
+                case .textEdit: return ("character.cursor.ibeam", "Text editing", nil)
+                case .oneHanded: return ("hand.raised", "One-handed", settings.oneHanded != .off)
+                case .themes: return ("paintpalette", "Theme", nil)
+                case .numberRow: return ("textformat.123", "Number row", settings.numberRow)
+                case .glide: return ("scribble.variable", "Glide typing", settings.glideTyping)
+                case .autocorrect: return ("textformat.abc.dottedunderline", "Autocorrect", settings.autoCorrect)
+                case .incognito: return ("eyeglasses", "Incognito", settings.incognito)
+                case .settings: return ("gearshape", "Settings", nil)
+                }
+            }()
+            var c = isOn == true ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))
+            c.imagePlacement = .top
+            c.imagePadding = 6
+            c.cornerStyle = .large
+            c.baseBackgroundColor = theme.accent
+            c.baseForegroundColor = isOn == true ? theme.accentText : theme.keyText
+            var attributed = AttributedString(title)
+            attributed.font = .systemFont(ofSize: 11)
+            attributed.paragraphStyle = { let p = NSMutableParagraphStyle(); p.alignment = .center; return p }()
+            c.attributedTitle = attributed
+            c.titleLineBreakMode = .byWordWrapping
+            c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2)
+            let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.onTile?(t) })
+            if isOn != nil { b.accessibilityValue = isOn == true ? "On" : "Off" }
+            return b
+        }
+        let tiles = MenuTile.allCases.map(tile)
+        let rows = stride(from: 0, to: tiles.count, by: 5).map { i -> UIStackView in
+            let s = UIStackView(arrangedSubviews: Array(tiles[i..<min(i + 5, tiles.count)]))
+            s.distribution = .fillEqually
+            s.spacing = 4
+            return s
+        }
+        let grid = UIStackView(arrangedSubviews: rows)
+        grid.axis = .vertical
+        grid.distribution = .fillEqually
+        grid.spacing = 8
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(grid)
+        NSLayoutConstraint.activate([
+            grid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            grid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            grid.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            grid.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -12),
+            grid.heightAnchor.constraint(lessThanOrEqualToConstant: 170),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+// MARK: - Themes
+
+final class ThemePanel: UIView {
+    var onSelect: ((ThemeID) -> Void)?
+    var onBorders: ((Bool) -> Void)?
+    var onBack: (() -> Void)?
+
+    init(theme: KeyboardTheme, current: ThemeID, borders: Bool, dark: Bool) {
+        super.init(frame: .zero)
+        let header = PanelHeader(title: "Theme", theme: theme) { [weak self] in self?.onBack?() }
+        let bordersLabel = UILabel()
+        bordersLabel.text = "Key borders"
+        bordersLabel.font = .systemFont(ofSize: 13)
+        bordersLabel.textColor = theme.stripText
+        let toggle = UISwitch()
+        toggle.isOn = borders
+        toggle.onTintColor = theme.accent
+        toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.onBorders?(toggle?.isOn ?? true) }, for: .valueChanged)
+        header.accessoryContainer.addArrangedSubview(bordersLabel)
+        header.accessoryContainer.addArrangedSubview(toggle)
+
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        let row = UIStackView()
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(row)
+        for id in ThemeID.allCases {
+            let t = KeyboardTheme.resolve(id, dark: dark)
+            row.addArrangedSubview(Swatch(id: id, theme: t, selected: id == current, accent: theme.accent,
+                                          labelColor: theme.stripText) { [weak self] in self?.onSelect?(id) })
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -10),
+            row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor, constant: -16),
+        ])
+        let stack = UIStackView(arrangedSubviews: [header, scroll])
+        stack.axis = .vertical
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    final class Swatch: UIControl {
+        private let action: () -> Void
+        init(id: ThemeID, theme: KeyboardTheme, selected: Bool, accent: UIColor, labelColor: UIColor, action: @escaping () -> Void) {
+            self.action = action
+            super.init(frame: .zero)
+            let preview = UIView()
+            preview.backgroundColor = theme.background
+            preview.layer.cornerRadius = 10
+            preview.layer.borderWidth = selected ? 3 : 0.5
+            preview.layer.borderColor = selected ? accent.cgColor : UIColor.separator.cgColor
+            preview.isUserInteractionEnabled = false
+            // Three tiny key rows
+            for r in 0..<3 {
+                for c in 0..<(r == 2 ? 3 : 4) {
+                    let k = UIView(frame: CGRect(x: 8 + CGFloat(c) * 18 + (r == 2 ? 9 : 0), y: 10 + CGFloat(r) * 18, width: 14, height: 13))
+                    k.backgroundColor = r == 2 && c == 2 ? theme.accent : theme.key
+                    k.layer.cornerRadius = 3
+                    preview.addSubview(k)
+                }
+            }
+            let label = UILabel()
+            label.text = id.title
+            label.font = .systemFont(ofSize: 11)
+            label.textColor = labelColor
+            label.textAlignment = .center
+            let stack = UIStackView(arrangedSubviews: [preview, label])
+            stack.axis = .vertical
+            stack.spacing = 4
+            stack.isUserInteractionEnabled = false
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+            NSLayoutConstraint.activate([
+                widthAnchor.constraint(equalToConstant: 88),
+                preview.heightAnchor.constraint(equalToConstant: 72),
+                stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+                stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+            ])
+            accessibilityLabel = id.title
+            accessibilityTraits = selected ? [.button, .selected] : .button
+            addAction(UIAction { [weak self] _ in self?.action() }, for: .touchUpInside)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+    }
+}

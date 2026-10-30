@@ -1,0 +1,181 @@
+import Foundation
+
+/// Settings shared between the container app and the keyboard extension
+/// through an App Group. The keyboard can only read them when the user has
+/// granted "Allow Full Access"; otherwise it falls back to defaults.
+enum AppGroup {
+    static let id = "group.com.ahmedsalama.flux"
+
+    static let defaults: UserDefaults = UserDefaults(suiteName: id) ?? .standard
+
+    /// Shared container, or the target's own Application Support folder when
+    /// the App Group is unavailable (e.g. keyboard without Full Access).
+    static var containerURL: URL {
+        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
+            return url
+        }
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}
+
+enum SettingKey {
+    static let theme = "theme"
+    static let keyBorders = "keyBorders"
+    static let numberRow = "numberRow"
+    static let symbolHints = "symbolHints"
+    static let keyPopup = "keyPopup"
+    static let sound = "sound"
+    static let haptics = "haptics"
+    static let hapticStrength = "hapticStrength"
+    static let longPressDelay = "longPressDelay"
+    static let autoCapitalize = "autoCapitalize"
+    static let autoCorrect = "autoCorrect"
+    static let showSuggestions = "showSuggestions"
+    static let nextWord = "nextWord"
+    static let emojiSuggestions = "emojiSuggestions"
+    static let doubleSpacePeriod = "doubleSpacePeriod"
+    static let autoSpacePunctuation = "autoSpacePunctuation"
+    static let glideTyping = "glideTyping"
+    static let glideTrail = "glideTrail"
+    static let deleteGesture = "deleteGesture"
+    static let cursorGesture = "cursorGesture"
+    static let layout = "layout"
+    static let heightScale = "heightScale"
+    static let oneHanded = "oneHanded"
+    static let learnWords = "learnWords"
+    static let clipboard = "clipboard"
+    static let incognito = "incognito"
+    static let emojiKey = "emojiKey"
+    static let blockOffensive = "blockOffensive"
+}
+
+enum KeyboardLayoutID: String, CaseIterable, Identifiable {
+    case qwerty, qwertz, azerty, dvorak, colemak
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .qwerty, .qwertz, .azerty: return rawValue.uppercased()
+        case .dvorak: return "Dvorak"
+        case .colemak: return "Colemak"
+        }
+    }
+}
+
+enum OneHandedMode: String, CaseIterable, Identifiable {
+    case off, left, right
+    var id: String { rawValue }
+}
+
+enum HapticStrength: Int, CaseIterable, Identifiable {
+    case light, medium, rigid
+    var id: Int { rawValue }
+    var title: String { ["Light", "Medium", "Strong"][rawValue] }
+}
+
+/// Snapshot of all settings. The keyboard reads one of these each time it appears.
+struct KeyboardSettings {
+    var themeID: String
+    var keyBorders: Bool
+    var numberRow: Bool
+    var symbolHints: Bool
+    var keyPopup: Bool
+    var sound: Bool
+    var haptics: Bool
+    var hapticStrength: HapticStrength
+    var longPressDelay: Double
+    var autoCapitalize: Bool
+    var autoCorrect: Bool
+    var showSuggestions: Bool
+    var nextWord: Bool
+    var emojiSuggestions: Bool
+    var doubleSpacePeriod: Bool
+    var autoSpacePunctuation: Bool
+    var glideTyping: Bool
+    var glideTrail: Bool
+    var deleteGesture: Bool
+    var cursorGesture: Bool
+    var layout: KeyboardLayoutID
+    var heightScale: Double
+    var oneHanded: OneHandedMode
+    var learnWords: Bool
+    var clipboard: Bool
+    var incognito: Bool
+    var emojiKey: Bool
+    var blockOffensive: Bool
+
+    static let defaultValues: [String: Any] = [
+        SettingKey.theme: ThemeID.system.rawValue,
+        SettingKey.keyBorders: true,
+        SettingKey.numberRow: false,
+        SettingKey.symbolHints: true,
+        SettingKey.keyPopup: true,
+        SettingKey.sound: false,
+        SettingKey.haptics: true,
+        SettingKey.hapticStrength: HapticStrength.light.rawValue,
+        SettingKey.longPressDelay: 0.3,
+        SettingKey.autoCapitalize: true,
+        SettingKey.autoCorrect: true,
+        SettingKey.showSuggestions: true,
+        SettingKey.nextWord: true,
+        SettingKey.emojiSuggestions: true,
+        SettingKey.doubleSpacePeriod: true,
+        SettingKey.autoSpacePunctuation: false,
+        SettingKey.glideTyping: true,
+        SettingKey.glideTrail: true,
+        SettingKey.deleteGesture: true,
+        SettingKey.cursorGesture: true,
+        SettingKey.layout: KeyboardLayoutID.qwerty.rawValue,
+        SettingKey.heightScale: 1.0,
+        SettingKey.oneHanded: OneHandedMode.off.rawValue,
+        SettingKey.learnWords: true,
+        SettingKey.clipboard: true,
+        SettingKey.incognito: false,
+        SettingKey.emojiKey: true,
+        SettingKey.blockOffensive: true,
+    ]
+
+    static func registerDefaults() {
+        AppGroup.defaults.register(defaults: defaultValues)
+    }
+
+    static func load() -> KeyboardSettings {
+        registerDefaults()
+        let d = AppGroup.defaults
+        return KeyboardSettings(
+            themeID: d.string(forKey: SettingKey.theme) ?? ThemeID.system.rawValue,
+            keyBorders: d.bool(forKey: SettingKey.keyBorders),
+            numberRow: d.bool(forKey: SettingKey.numberRow),
+            symbolHints: d.bool(forKey: SettingKey.symbolHints),
+            keyPopup: d.bool(forKey: SettingKey.keyPopup),
+            sound: d.bool(forKey: SettingKey.sound),
+            haptics: d.bool(forKey: SettingKey.haptics),
+            hapticStrength: HapticStrength(rawValue: d.integer(forKey: SettingKey.hapticStrength)) ?? .light,
+            longPressDelay: d.double(forKey: SettingKey.longPressDelay),
+            autoCapitalize: d.bool(forKey: SettingKey.autoCapitalize),
+            autoCorrect: d.bool(forKey: SettingKey.autoCorrect),
+            showSuggestions: d.bool(forKey: SettingKey.showSuggestions),
+            nextWord: d.bool(forKey: SettingKey.nextWord),
+            emojiSuggestions: d.bool(forKey: SettingKey.emojiSuggestions),
+            doubleSpacePeriod: d.bool(forKey: SettingKey.doubleSpacePeriod),
+            autoSpacePunctuation: d.bool(forKey: SettingKey.autoSpacePunctuation),
+            glideTyping: d.bool(forKey: SettingKey.glideTyping),
+            glideTrail: d.bool(forKey: SettingKey.glideTrail),
+            deleteGesture: d.bool(forKey: SettingKey.deleteGesture),
+            cursorGesture: d.bool(forKey: SettingKey.cursorGesture),
+            layout: KeyboardLayoutID(rawValue: d.string(forKey: SettingKey.layout) ?? "") ?? .qwerty,
+            heightScale: min(max(d.double(forKey: SettingKey.heightScale), 0.8), 1.25),
+            oneHanded: OneHandedMode(rawValue: d.string(forKey: SettingKey.oneHanded) ?? "") ?? .off,
+            learnWords: d.bool(forKey: SettingKey.learnWords),
+            clipboard: d.bool(forKey: SettingKey.clipboard),
+            incognito: d.bool(forKey: SettingKey.incognito),
+            emojiKey: d.bool(forKey: SettingKey.emojiKey),
+            blockOffensive: d.bool(forKey: SettingKey.blockOffensive)
+        )
+    }
+
+    static func set(_ value: Any?, for key: String) {
+        AppGroup.defaults.set(value, forKey: key)
+    }
+}

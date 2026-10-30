@@ -1,0 +1,144 @@
+import Foundation
+
+struct EmojiCategory {
+    let id: String
+    let title: String
+    let symbol: String   // SF Symbol for the category bar
+    let emoji: [String]
+}
+
+enum EmojiData {
+    static let categories: [EmojiCategory] = [
+        EmojiCategory(id: "smileys", title: "Smileys & People", symbol: "face.smiling", emoji: list("""
+        😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😶‍🌫️ 😏 😒 🙄 😬 😮‍💨 🤥 🫨 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️‍🔥 ❤️‍🩹 ❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤 👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 🫷 🫸 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 🫦 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🧏 🙇 🤦 🤷 🧑‍⚕️ 🧑‍🎓 🧑‍🏫 🧑‍⚖️ 🧑‍🌾 🧑‍🍳 🧑‍🔧 🧑‍🏭 🧑‍💼 🧑‍🔬 🧑‍💻 🧑‍🎤 🧑‍🎨 🧑‍✈️ 🧑‍🚀 🧑‍🚒 👮 🕵️ 💂 🥷 👷 🫅 🤴 👸 👳 👲 🧕 🤵 👰 🤰 🫃 🤱 👼 🎅 🤶 🦸 🦹 🧙 🧚 🧛 🧜 🧝 🧞 🧟 🧌 💆 💇 🚶 🧍 🧎 🏃 💃 🕺 🕴️ 👯 🧖 🧗 🤺 🏇 ⛷️ 🏂 🏌️ 🏄 🚣 🏊 ⛹️ 🏋️ 🚴 🚵 🤸 🤼 🤽 🤾 🤹 🧘 🛀 🛌 👭 👫 👬 💏 💑 👪 🗣️ 👤 👥 🫂 👣
+        """)),
+        EmojiCategory(id: "animals", title: "Animals & Nature", symbol: "pawprint", emoji: list("""
+        🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐕‍🦺 🐩 🐺 🦊 🦝 🐱 🐈 🐈‍⬛ 🦁 🐯 🐅 🐆 🐴 🫎 🫏 🐎 🦄 🦓 🦌 🦬 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦣 🦏 🦛 🐭 🐁 🐀 🐹 🐰 🐇 🐿️ 🦫 🦔 🦇 🐻 🐻‍❄️ 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥 🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦤 🪶 🦩 🦚 🦜 🪽 🐦‍⬛ 🪿 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🦭 🐟 🐠 🐡 🦈 🐙 🐚 🪸 🪼 🐌 🦋 🐛 🐜 🐝 🪲 🐞 🦗 🪳 🕷️ 🕸️ 🦂 🦟 🪰 🪱 🦠 💐 🌸 💮 🪷 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🪻 🌱 🪴 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🪹 🪺 🍄 🌍 🌎 🌏 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 ☀️ 🌝 🌞 🪐 ⭐ 🌟 🌠 🌌 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌀 🌈 🌂 ☂️ ☔ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊
+        """)),
+        EmojiCategory(id: "food", title: "Food & Drink", symbol: "fork.knife", emoji: list("""
+        🍇 🍈 🍉 🍊 🍋 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🫐 🥝 🍅 🫒 🥥 🥑 🍆 🥔 🥕 🌽 🌶️ 🫑 🥒 🥬 🥦 🧄 🧅 🥜 🫘 🌰 🫚 🫛 🍞 🥐 🥖 🫓 🥨 🥯 🥞 🧇 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🫔 🥙 🧆 🥚 🍳 🥘 🍲 🫕 🥣 🥗 🍿 🧈 🧂 🥫 🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🦀 🦞 🦐 🦑 🦪 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🫖 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻 🥂 🥃 🫗 🥤 🧋 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄 🔪 🫙 🏺
+        """)),
+        EmojiCategory(id: "activity", title: "Activity", symbol: "soccerball", emoji: list("""
+        🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅 🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️ 🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🔫 🎱 🔮 🪄 🎮 🕹️ 🎰 🎲 🧩 🧸 🪅 🪩 🪆 ♠️ ♥️ ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🪡 🧶 🪢 🎤 🎧 🎼 🎹 🥁 🪘 🎷 🎺 🪗 🎸 🪕 🎻 🪈 🎬 🏹
+        """)),
+        EmojiCategory(id: "travel", title: "Travel & Places", symbol: "car", emoji: list("""
+        🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🦯 🦽 🦼 🛴 🚲 🛵 🏍️ 🛺 🚨 🚔 🚍 🚘 🚖 🚡 🚠 🚟 🚃 🚋 🚞 🚝 🚄 🚅 🚈 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 🛩️ 💺 🛰️ 🚀 🛸 🚁 🛶 ⛵ 🚤 🛥️ 🛳️ ⛴️ 🚢 ⚓ 🪝 ⛽ 🚧 🚦 🚥 🚏 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ ⛱️ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ 🛖 🏠 🏡 🏘️ 🏚️ 🏗️ 🏭 🏢 🏬 🏣 🏤 🏥 🏦 🏨 🏪 🏫 🏩 💒 🏛️ ⛪ 🕌 🕍 🛕 🕋 ⛩️ 🛤️ 🛣️ 🗾 🎑 🏞️ 🌅 🌄 🌠 🎇 🎆 🌇 🌆 🏙️ 🌃 🌌 🌉 🌁
+        """)),
+        EmojiCategory(id: "objects", title: "Objects", symbol: "lightbulb", emoji: list("""
+        ⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🖲️ 🕹️ 🗜️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ ⌛ ⏳ 📡 🔋 🪫 🔌 💡 🔦 🕯️ 🪔 🧯 🛢️ 💸 💵 💴 💶 💷 🪙 💰 💳 🪪 💎 ⚖️ 🪜 🧰 🪛 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪚 🔩 ⚙️ 🪤 🧱 ⛓️ 🧲 🔫 💣 🧨 🪓 🔪 🗡️ ⚔️ 🛡️ 🚬 ⚰️ 🪦 ⚱️ 🏺 🔮 📿 🧿 🪬 💈 ⚗️ 🔭 🔬 🕳️ 🩹 🩺 🩻 🩼 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡️ 🧹 🪠 🧺 🧻 🚽 🚰 🚿 🛁 🛀 🧼 🪥 🪒 🪮 🧽 🪣 🧴 🛎️ 🔑 🗝️ 🚪 🪑 🛋️ 🛏️ 🛌 🧸 🪆 🖼️ 🪞 🪟 🛍️ 🛒 🎁 🎈 🎏 🎀 🪄 🪅 🎊 🎉 🎎 🏮 🎐 🧧 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷️ 🪧 📪 📫 📬 📭 📮 📯 📜 📃 📄 📑 🧾 📊 📈 📉 🗒️ 🗓️ 📆 📅 🗑️ 📇 🗃️ 🗳️ 🗄️ 📋 📁 📂 🗂️ 🗞️ 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🧷 🔗 📎 🖇️ 📐 📏 🧮 📌 📍 ✂️ 🖊️ 🖋️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓 👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 🪭 👛 👜 👝 🎒 🩴 👞 👟 🥾 🥿 👠 👡 🩰 👢 🪮 👑 👒 🎩 🎓 🧢 🪖 ⛑️ 💄 💍 💼
+        """)),
+        EmojiCategory(id: "symbols", title: "Symbols", symbol: "heart", emoji: list("""
+        🏧 🚮 🚰 ♿ 🚹 🚺 🚻 🚼 🚾 🛂 🛃 🛄 🛅 ⚠️ 🚸 ⛔ 🚫 🚳 🚭 🚯 🚱 🚷 📵 🔞 ☢️ ☣️ ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝 🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 🪯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 🛜 📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ 🟰 ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ 💱 💲 ⚕️ ♻️ ⚜️ 🔱 📛 🔰 ⭕ ✅ ☑️ ✔️ ❌ ❎ ➰ ➿ 〽️ ✳️ ✴️ ❇️ ©️ ®️ ™️ #️⃣ *️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔠 🔡 🔢 🔣 🔤 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🈷️ 🈶 🈯 🉐 🈹 🈚 🈲 🉑 🈸 🈴 🈳 ㊗️ ㊙️ 🈺 🈵 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲 🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️
+        """)),
+        EmojiCategory(id: "flags", title: "Flags", symbol: "flag", emoji: flags("""
+        US GB CA AU NZ IE DE FR ES IT PT NL BE CH AT SE NO DK FI IS PL CZ SK HU RO BG GR TR UA RU HR RS SI BA MK AL EE LV LT BY MD GE AM AZ KZ UZ EG SA AE QA KW BH OM YE JO LB SY IQ IR IL PS MA DZ TN LY SD ET KE TZ UG RW NG GH CI SN CM ZA ZW ZM AO MZ MG IN PK BD LK NP AF CN JP KR KP TW HK MO MN VN TH MY SG ID PH KH LA MM BR AR CL CO PE VE EC BO PY UY MX GT HN SV NI CR PA CU DO HT JM TT PR BS
+        """)),
+    ]
+
+    /// Emoji that accept Fitzpatrick skin tone modifiers.
+    static let skinToneBases: Set<String> = Set(list("""
+    👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 🫷 🫸 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦵 🦶 👂 🦻 👃 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🧏 🙇 🤦 🤷 👮 🕵️ 💂 🥷 👷 🫅 🤴 👸 👳 👲 🧕 🤵 👰 🤰 🫃 🤱 👼 🎅 🤶 🦸 🦹 🧙 🧚 🧛 🧜 🧝 💆 💇 🚶 🧍 🧎 🏃 💃 🕺 🕴️ 🧖 🧗 🏇 🏂 🏌️ 🏄 🚣 🏊 ⛹️ 🏋️ 🚴 🚵 🤸 🤽 🤾 🤹 🧘 🛀 🛌
+    """))
+
+    static let skinTones = ["\u{1F3FB}", "\u{1F3FC}", "\u{1F3FD}", "\u{1F3FE}", "\u{1F3FF}"]
+
+    static func skinToneVariants(of emoji: String) -> [String] {
+        guard skinToneBases.contains(emoji) else { return [] }
+        let base = emoji.replacingOccurrences(of: "\u{FE0F}", with: "")
+        return [emoji] + skinTones.map { base + $0 }
+    }
+
+    /// Hand-picked keywords that the Unicode names don't cover well.
+    static let extraKeywords: [String: [String]] = [
+        "love": ["❤️", "😍", "🥰", "😘"], "lol": ["😂", "🤣"], "haha": ["😂", "😆"], "lmao": ["🤣", "😂"],
+        "happy": ["😊", "😄"], "sad": ["😢", "😭"], "cry": ["😭", "😢"], "ok": ["👌", "👍"], "okay": ["👌"],
+        "yes": ["👍", "✅"], "no": ["🙅", "❌"], "thanks": ["🙏", "😊"], "thank": ["🙏"], "please": ["🙏"],
+        "party": ["🎉", "🥳"], "congrats": ["🎉", "🥳"], "congratulations": ["🎉", "🎊"], "birthday": ["🎂", "🎉", "🥳"],
+        "fire": ["🔥"], "lit": ["🔥"], "cool": ["😎", "🆒"], "angry": ["😠", "😡"], "mad": ["😡"], "kiss": ["😘", "💋"],
+        "hug": ["🤗", "🫂"], "sleep": ["😴", "💤"], "tired": ["😩", "😴"], "think": ["🤔"], "hmm": ["🤔"],
+        "wow": ["😮", "🤩"], "omg": ["😱", "😮"], "scared": ["😨", "😱"], "sick": ["🤒", "🤢"], "money": ["💰", "💵", "🤑"],
+        "coffee": ["☕"], "beer": ["🍺", "🍻"], "wine": ["🍷"], "pizza": ["🍕"], "cake": ["🎂", "🍰"], "dog": ["🐶", "🐕"],
+        "cat": ["🐱", "🐈"], "sun": ["☀️", "🌞"], "rain": ["🌧️", "☔"], "snow": ["❄️", "☃️"], "car": ["🚗"],
+        "home": ["🏠"], "work": ["💼"], "music": ["🎵", "🎶"], "phone": ["📱"], "call": ["📞"], "heart": ["❤️"],
+        "strong": ["💪"], "clap": ["👏"], "pray": ["🙏"], "hi": ["👋"], "hello": ["👋"], "bye": ["👋"],
+        "eyes": ["👀"], "dead": ["💀"], "skull": ["💀"], "poop": ["💩"], "100": ["💯"], "star": ["⭐", "🌟"],
+        "good": ["👍", "👌"], "great": ["👍", "🙌"], "awesome": ["🙌", "🤩"], "sorry": ["😔", "🙏"], "food": ["🍔", "🍕"],
+        "hungry": ["😋", "🍔"], "yum": ["😋"], "delicious": ["😋"], "flower": ["🌸", "🌹"], "gift": ["🎁"],
+        "christmas": ["🎄", "🎅"], "halloween": ["🎃", "👻"], "beach": ["🏖️", "🌊"], "plane": ["✈️"], "travel": ["✈️", "🌍"],
+        "game": ["🎮"], "soccer": ["⚽"], "football": ["🏈", "⚽"], "basketball": ["🏀"], "win": ["🏆"], "winner": ["🏆"],
+        "smile": ["😊", "😄"], "laugh": ["😂", "😆"], "wink": ["😉"], "shock": ["😱"], "facepalm": ["🤦"], "shrug": ["🤷"],
+        "sparkle": ["✨"], "magic": ["✨", "🪄"], "rocket": ["🚀"], "idea": ["💡"], "check": ["✅"], "done": ["✅"],
+        "time": ["⏰"], "book": ["📚"], "school": ["🏫", "📚"], "baby": ["👶"], "family": ["👪"], "friend": ["🤝"],
+    ]
+
+    static let all: [String] = categories.flatMap { $0.emoji }
+
+    static let names: [String: String] = Dictionary(all.map { ($0, name(of: $0)) }, uniquingKeysWith: { a, _ in a })
+
+    /// Lowercased name words -> emoji, built from Apple's Unicode name transform.
+    static let keywordIndex: [String: [String]] = {
+        var index: [String: [String]] = [:]
+        for e in all {
+            for word in (names[e] ?? "").split(separator: " ") {
+                let w = String(word)
+                guard w.count > 2, !["face", "with", "and", "sign", "symbol", "the", "of"].contains(w) else { continue }
+                if index[w]?.contains(e) != true { index[w, default: []].append(e) }
+            }
+        }
+        for (k, v) in extraKeywords { index[k] = v + (index[k] ?? []).filter { !v.contains($0) } }
+        return index
+    }()
+
+    static func name(of emoji: String) -> String {
+        let s = NSMutableString(string: emoji) as CFMutableString
+        CFStringTransform(s, nil, kCFStringTransformToUnicodeName, false)
+        // "\N{GRINNING FACE}\N{VARIATION SELECTOR-16}" -> "grinning face"
+        return (s as String)
+            .replacingOccurrences(of: "\\N{VARIATION SELECTOR-16}", with: "")
+            .replacingOccurrences(of: "\\N{ZERO WIDTH JOINER}", with: " ")
+            .replacingOccurrences(of: "\\N{", with: " ")
+            .replacingOccurrences(of: "}", with: " ")
+            .lowercased()
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    static func suggestions(for word: String) -> [String] {
+        let w = word.lowercased()
+        guard w.count >= 2 else { return [] }
+        return Array((keywordIndex[w] ?? []).prefix(3))
+    }
+
+    static func search(_ query: String) -> [String] {
+        let terms = query.lowercased().split(separator: " ").map(String.init)
+        guard !terms.isEmpty else { return [] }
+        var results: [String] = []
+        if let exact = keywordIndex[terms[0]] { results += exact }
+        for e in all where !results.contains(e) {
+            let n = names[e] ?? ""
+            if terms.allSatisfy({ n.contains($0) }) { results.append(e) }
+        }
+        return results
+    }
+
+    private static func list(_ s: String) -> [String] {
+        s.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init)
+    }
+
+    private static func flags(_ s: String) -> [String] {
+        list(s).map { code in
+            String(String.UnicodeScalarView(code.unicodeScalars.compactMap {
+                Unicode.Scalar(0x1F1E6 + $0.value - 65)
+            }))
+        }
+    }
+}
+
+enum Kaomoji {
+    static let groups: [(String, [String])] = [
+        ("Happy", ["(◕‿◕)", "(＾▽＾)", "(*^‿^*)", "ヽ(•‿•)ノ", "(≧▽≦)", "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "٩(◕‿◕)۶", "(✿◠‿◠)", "＼(^o^)／", "(•‿•)", "(^_^)", "^_^", ":-)", ":D", "XD", ";-)"]),
+        ("Love", ["(♡˙︶˙♡)", "(っ˘з(˘⌣˘ )", "(´｡• ω •｡`) ♡", "♡(˃͈ દ ˂͈ ༶ )", "(づ￣ ³￣)づ", "<3", "(*˘︶˘*).｡.:*♡"]),
+        ("Sad", ["(╥_╥)", "(T_T)", "(ಥ﹏ಥ)", "(._.)", "(︶︹︺)", "(´；ω；`)", ":-(", ":'("]),
+        ("Angry", ["(╬ಠ益ಠ)", "(ノಠ益ಠ)ノ彡┻━┻", "(¬_¬)", "ಠ_ಠ", "(╯°□°)╯︵ ┻━┻", ">:("]),
+        ("Other", ["¯\\_(ツ)_/¯", "( ͡° ͜ʖ ͡°)", "(⌐■_■)", "(☞ﾟヮﾟ)☞", "┬─┬ノ( º _ ºノ)", "(•_•)", "(o_O)", "(⊙_⊙)", "(-_-)zzz", "ʕ•ᴥ•ʔ", "(=^･ω･^=)", ":-P", ":-O", "B-)"]),
+    ]
+}
