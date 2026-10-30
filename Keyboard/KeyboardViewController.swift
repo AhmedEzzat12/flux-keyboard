@@ -103,7 +103,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         language = saved.flatMap { settings.languages.contains($0) ? $0 : nil } ?? settings.languages[0]
         if hasFullAccess {
             // Lets the app show that Full Access is on (the shared container needs Full Access).
-            AppGroup.defaults.set(Date().timeIntervalSince1970, forKey: SettingKey.fullAccessSeen)
+            if AppGroup.defaults.double(forKey: SettingKey.fullAccessSeen) == 0 {
+                AppGroup.defaults.set(Date().timeIntervalSince1970, forKey: SettingKey.fullAccessSeen)
+            }
+            // Without an App Group, share it (and anything not yet shared); a no-op when nothing differs.
+            SettingsSync.publish()
         }
         strip.showsFullAccessChip = !hasFullAccess
         oneHanded = settings.oneHanded

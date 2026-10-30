@@ -24,6 +24,8 @@ final class SyncCoordinator {
 
     init() {
         guard !SettingsSync.appGroupWorks else { return }
+        // Take the keyboard's latest settings before any view reads or writes them.
+        SettingsSync.pull()
         // @AppStorage writes go straight to UserDefaults, so watch for any change and publish shortly after.
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in

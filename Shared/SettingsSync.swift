@@ -22,24 +22,40 @@ enum SettingsSync {
     static func publish() {
         guard !appGroupWorks, !applying, let pasteboard else { return }
         let defaults = AppGroup.defaults
+        // Never overwrite a newer snapshot we haven't applied yet (e.g. right after launch).
+        if let remote = remoteSnapshot(), remote.date.timeIntervalSince1970 > defaults.double(forKey: localDateKey) + 0.001 {
+            pull()
+            return
+        }
         var settings: [String: Any] = [:]
-        for key in KeyboardSettings.defaultValues.keys {
+        for key in Array(KeyboardSettings.defaultValues.keys) + [SettingKey.fullAccessSeen] {
             if let value = defaults.object(forKey: key) { settings[key] = value }
+        }
+        let personal = try? Data(contentsOf: SharedFile.url(SharedFile.personal))
+        // Skip when nothing changed, so idle publishes don't bump the timestamp.
+        if let remote = remoteSnapshot(), NSDictionary(dictionary: remote.payload["settings"] as? [String: Any] ?? [:])
+            .isEqual(to: settings), remote.payload["personal"] as? Data == personal {
+            return
         }
         let now = Date()
         var payload: [String: Any] = ["date": now, "settings": settings]
-        if let personal = try? Data(contentsOf: SharedFile.url(SharedFile.personal)) { payload["personal"] = personal }
+        if let personal { payload["personal"] = personal }
         guard let data = try? PropertyListSerialization.data(fromPropertyList: payload, format: .binary, options: 0) else { return }
         pasteboard.setData(data, forPasteboardType: type)
         defaults.set(now.timeIntervalSince1970, forKey: localDateKey)
     }
 
+    private static func remoteSnapshot() -> (date: Date, payload: [String: Any])? {
+        guard let pasteboard, let data = pasteboard.data(forPasteboardType: type),
+              let payload = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let date = payload["date"] as? Date else { return nil }
+        return (date, payload)
+    }
+
     /// Applies the other side's snapshot if it's newer than ours. Returns true if anything changed.
     @discardableResult
     static func pull() -> Bool {
-        guard !appGroupWorks, let pasteboard, let data = pasteboard.data(forPasteboardType: type),
-              let payload = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let date = payload["date"] as? Date else { return false }
+        guard !appGroupWorks, let (date, payload) = remoteSnapshot() else { return false }
         let defaults = AppGroup.defaults
         guard date.timeIntervalSince1970 > defaults.double(forKey: localDateKey) + 0.001 else { return false }
         applying = true
