@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Settings shared between the container app and the keyboard extension
 /// through an App Group. The keyboard can only read them when the user has
@@ -55,6 +55,16 @@ enum SettingKey {
     static let fullAccessSeen = "fullAccessSeen"
     /// Hours to keep unpinned clipboard items; 0 means keep until the item limit.
     static let clipboardRetention = "clipboardRetention"
+    static let numberRowSize = "numberRowSize"
+}
+
+enum NumberRowSize: String, CaseIterable, Identifiable {
+    case compact, medium, full
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var shortTitle: String { ["S", "M", "L"][Self.allCases.firstIndex(of: self)!] }
+    /// Height relative to a letter row.
+    var scale: CGFloat { [0.72, 0.86, 1.0][Self.allCases.firstIndex(of: self)!] }
 }
 
 enum KeyboardLanguage: String, CaseIterable, Identifiable {
@@ -123,6 +133,7 @@ struct KeyboardSettings {
     var blockOffensive: Bool
     var languages: [KeyboardLanguage]
     var arabicDigits: Bool
+    var numberRowSize: NumberRowSize
 
     static let defaultValues: [String: Any] = [
         SettingKey.theme: ThemeID.system.rawValue,
@@ -156,6 +167,7 @@ struct KeyboardSettings {
         SettingKey.languages: "en,ar",
         SettingKey.arabicDigits: true,
         SettingKey.clipboardRetention: 168,
+        SettingKey.numberRowSize: NumberRowSize.compact.rawValue,
     ]
 
     static func registerDefaults() {
@@ -195,7 +207,8 @@ struct KeyboardSettings {
             emojiKey: d.bool(forKey: SettingKey.emojiKey),
             blockOffensive: d.bool(forKey: SettingKey.blockOffensive),
             languages: Self.parseLanguages(d.string(forKey: SettingKey.languages)),
-            arabicDigits: d.bool(forKey: SettingKey.arabicDigits)
+            arabicDigits: d.bool(forKey: SettingKey.arabicDigits),
+            numberRowSize: NumberRowSize(rawValue: d.string(forKey: SettingKey.numberRowSize) ?? "") ?? .compact
         )
     }
 

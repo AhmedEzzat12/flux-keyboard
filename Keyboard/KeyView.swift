@@ -145,6 +145,9 @@ final class KeyView: UIView {
         cap.frame = frame
         cap.layer.cornerRadius = min(theme.cornerRadius, frame.height / 2)
         label.frame = frame.insetBy(dx: 2, dy: 0)
+        if frame.height < 36, let font = label.font, font.pointSize > 20 {
+            label.font = font.withSize(20)   // compact number row
+        }
         // Lowercase Latin letters sit slightly high in SF; nudge like the system keyboard.
         if key.isLetter, let c = key.character, c == c.lowercased(), c != c.uppercased() {
             label.frame = label.frame.offsetBy(dx: 0, dy: -1.5)

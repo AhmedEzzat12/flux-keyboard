@@ -8,9 +8,10 @@ struct StripSuggestion {
 }
 
 enum ToolbarAction: CaseIterable {
-    case emoji, clipboard, textEdit, oneHanded, themes, settings
+    case proofread, emoji, clipboard, textEdit, oneHanded, themes, settings
     var symbol: String {
         switch self {
+        case .proofread: return "text.badge.checkmark"
         case .emoji: return "face.smiling"
         case .clipboard: return "list.clipboard"
         case .textEdit: return "character.cursor.ibeam"
@@ -21,6 +22,7 @@ enum ToolbarAction: CaseIterable {
     }
     var title: String {
         switch self {
+        case .proofread: return "Proofread"
         case .emoji: return "Emoji"
         case .clipboard: return "Clipboard"
         case .textEdit: return "Text editing"
@@ -43,6 +45,7 @@ final class SuggestionStrip: UIView {
     var onLongPress: ((StripSuggestion) -> Void)?
     var onToolbar: ((ToolbarAction) -> Void)?
     var onMenu: (() -> Void)?
+    var onMenuLongPress: (() -> Void)?
     var onDismiss: (() -> Void)?
     var onConfirmRemove: ((Bool) -> Void)?
     var onPasteChip: (() -> Void)?
@@ -65,6 +68,8 @@ final class SuggestionStrip: UIView {
         super.init(frame: .zero)
         menuButton.addAction(UIAction { [weak self] _ in self?.onMenu?() }, for: .touchUpInside)
         menuButton.accessibilityLabel = "Tools"
+        menuButton.accessibilityHint = "Touch and hold to proofread"
+        menuButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(menuHeld(_:))))
         addSubview(menuButton)
         dismissButton.setImage(Glass.symbol("keyboard.chevron.compact.down", size: 16), for: .normal)
         dismissButton.accessibilityLabel = "Hide keyboard"
@@ -112,15 +117,7 @@ final class SuggestionStrip: UIView {
             content.distribution = .equalSpacing
             content.isLayoutMarginsRelativeArrangement = true
             content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
-            if showsFullAccessChip {
-                content.distribution = .fill
-                content.spacing = 14
-                content.addArrangedSubview(chip("Full Access", symbol: "lock.open") { [weak self] in
-                    self?.onFullAccessChip?()
-                })
-                content.addArrangedSubview(UIView())
-                for action in [ToolbarAction.emoji, .textEdit, .themes] { content.addArrangedSubview(toolButton(action)) }
-            } else {
+            do {
                 if let clip = recentClipTitle {
                     content.distribution = .fill
                     content.spacing = 14
@@ -130,9 +127,19 @@ final class SuggestionStrip: UIView {
                     c.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
                     content.addArrangedSubview(c)
                     content.addArrangedSubview(UIView())
-                    for action in [ToolbarAction.emoji, .clipboard, .themes] { content.addArrangedSubview(toolButton(action)) }
+                    for action in [ToolbarAction.proofread, .emoji, .clipboard] { content.addArrangedSubview(toolButton(action)) }
                 } else {
                     for action in ToolbarAction.allCases { content.addArrangedSubview(toolButton(action)) }
+                }
+                // A small hint only; it disappears for good once Full Access is on.
+                if showsFullAccessChip {
+                    let lock = UIButton(type: .system)
+                    lock.setImage(Glass.symbol("lock", size: 13, weight: .medium), for: .normal)
+                    lock.tintColor = iconColor.withAlphaComponent(0.45)
+                    lock.accessibilityLabel = "Full Access is off"
+                    lock.addAction(UIAction { [weak self] _ in self?.onFullAccessChip?() }, for: .touchUpInside)
+                    lock.widthAnchor.constraint(equalToConstant: 22).isActive = true
+                    content.addArrangedSubview(lock)
                 }
             }
         case .suggestions(let items):
@@ -239,6 +246,10 @@ final class SuggestionStrip: UIView {
         b.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))
         b.accessibilityLabel = item.text
         return b
+    }
+
+    @objc private func menuHeld(_ g: UILongPressGestureRecognizer) {
+        if g.state == .began { onMenuLongPress?() }
     }
 
     @objc private func longPressed(_ g: UILongPressGestureRecognizer) {

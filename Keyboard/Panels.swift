@@ -371,6 +371,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
             if toggle?.isOn == false { ClipboardStore.save(ClipboardStore.load().filter(\.pinned)) }
             self?.reload(enabled: toggle?.isOn ?? false, hasFullAccess: hasFullAccess)
         }, for: .valueChanged)
+        header.accessoryContainer.addArrangedSubview(retentionButton(theme: theme))
         header.accessoryContainer.addArrangedSubview(toggle)
 
         let layout = UICollectionViewCompositionalLayout { _, _ in
@@ -414,6 +415,29 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// "Keep: 7 days" pull-down; unpinned items older than this are removed.
+    private func retentionButton(theme: KeyboardTheme) -> UIButton {
+        let options: [(String, Int)] = [("1 hour", 1), ("1 day", 24), ("7 days", 168), ("30 days", 720), ("Forever", 0)]
+        let current = AppGroup.defaults.object(forKey: SettingKey.clipboardRetention) as? Int ?? 168
+        var config = Glass.button()
+        config.title = "Keep: " + (options.first { $0.1 == current }?.0 ?? "7 days")
+        config.image = Glass.symbol("chevron.up.chevron.down", size: 10, weight: .semibold)
+        config.imagePlacement = .trailing
+        config.imagePadding = 4
+        config.buttonSize = .small
+        config.baseForegroundColor = theme.stripText
+        let button = UIButton(configuration: config)
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(title: "Keep unpinned items", children: options.map { title, hours in
+            UIAction(title: title, state: hours == current ? .on : .off) { [weak self, weak button] _ in
+                KeyboardSettings.set(hours, for: SettingKey.clipboardRetention)
+                button?.configuration?.title = "Keep: " + title
+                if let self { self.reload(enabled: true, hasFullAccess: true) }
+            }
+        })
+        return button
+    }
 
     func reload(enabled: Bool, hasFullAccess: Bool) {
         items = enabled && hasFullAccess ? ClipboardStore.load() : []
@@ -606,7 +630,7 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
+    case proofread, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
 }
 
 /// Control Center-style grid of round glass buttons.
@@ -619,13 +643,16 @@ final class MenuPanel: UIView {
         func tile(_ t: MenuTile) -> UIView {
             let (symbol, title, isOn): (String, String, Bool?) = {
                 switch t {
+                case .proofread: return ("text.badge.checkmark", "Proofread", nil)
                 case .emoji: return ("face.smiling", "Emoji", nil)
                 case .clipboard: return ("list.clipboard", "Clipboard", nil)
                 case .textEdit: return ("character.cursor.ibeam", "Editing", nil)
                 case .oneHanded: return ("hand.raised", "One-handed", settings.oneHanded != .off)
                 case .themes: return ("paintpalette", "Theme", nil)
                 case .language: return ("globe", language == .english ? "العربية" : "English", nil)
-                case .numberRow: return ("textformat.123", "Numbers", settings.numberRow)
+                case .numberRow:
+                    return ("textformat.123", settings.numberRow ? "Numbers \(settings.numberRowSize.shortTitle)" : "Numbers",
+                            settings.numberRow)
                 case .glide: return ("scribble.variable", "Glide", settings.glideTyping)
                 case .autocorrect: return ("textformat.abc.dottedunderline", "Autocorrect", settings.autoCorrect)
                 case .incognito: return ("eyeglasses", "Incognito", settings.incognito)
@@ -667,18 +694,6 @@ final class MenuPanel: UIView {
             return s
         }
         var sections: [UIView] = []
-        if !hasFullAccess {
-            var c = Glass.button()
-            c.image = Glass.symbol("lock.open", size: 13, weight: .medium)
-            c.title = "Allow Full Access for haptics & clipboard"
-            c.imagePadding = 6
-            c.buttonSize = .small
-            c.baseForegroundColor = theme.stripText
-            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-                var a = $0; a.font = .systemFont(ofSize: 13, weight: .medium); return a
-            }
-            sections.append(UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.onFullAccess?() }))
-        }
         sections += rows
         let grid = UIStackView(arrangedSubviews: sections)
         grid.axis = .vertical
@@ -790,5 +805,140 @@ final class ThemePanel: UIView {
             addAction(UIAction { [weak self] _ in self?.action() }, for: .touchUpInside)
         }
         required init?(coder: NSCoder) { fatalError() }
+    }
+}
+
+// MARK: - Proofread
+
+/// Shows the corrected text with changes highlighted, and replaces the original on confirm.
+final class ProofreadPanel: UIView {
+    var onBack: (() -> Void)?
+    var onReplace: (() -> Void)?
+
+    private let theme: KeyboardTheme
+    private let textView = UITextView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let statusLabel = UILabel()
+    private let engineLabel = UILabel()
+    private let replaceButton: UIButton
+    private let header: PanelHeader
+
+    init(theme: KeyboardTheme, scope: String) {
+        self.theme = theme
+        var replace = Glass.button(prominent: true)
+        replace.title = "Replace"
+        replace.image = Glass.symbol("checkmark", size: 13, weight: .semibold)
+        replace.imagePadding = 5
+        replace.buttonSize = .medium
+        replaceButton = UIButton(configuration: replace)
+        header = PanelHeader(title: "Proofread \(scope)", theme: theme) {}
+        super.init(frame: .zero)
+        header.backButton.addAction(UIAction { [weak self] _ in self?.onBack?() }, for: .touchUpInside)
+        replaceButton.tintColor = theme.accent
+        replaceButton.isEnabled = false
+        replaceButton.addAction(UIAction { [weak self] _ in self?.onReplace?() }, for: .touchUpInside)
+
+        textView.isEditable = false
+        textView.backgroundColor = theme.key
+        textView.layer.cornerRadius = theme.cornerRadius + 4
+        textView.layer.cornerCurve = .continuous
+        textView.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        textView.font = .systemFont(ofSize: 16)
+        textView.textColor = theme.keyText
+        textView.isHidden = true
+
+        statusLabel.font = .systemFont(ofSize: 15)
+        statusLabel.textColor = theme.stripText.withAlphaComponent(0.7)
+        statusLabel.textAlignment = .center
+        statusLabel.numberOfLines = 0
+        spinner.color = theme.stripText
+        spinner.hidesWhenStopped = true
+
+        engineLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        engineLabel.textColor = theme.stripText.withAlphaComponent(0.6)
+        engineLabel.adjustsFontSizeToFitWidth = true
+        engineLabel.minimumScaleFactor = 0.8
+
+        let center = UIStackView(arrangedSubviews: [spinner, statusLabel])
+        center.axis = .vertical
+        center.spacing = 8
+        center.alignment = .center
+
+        let bottom = UIStackView(arrangedSubviews: [engineLabel, UIView(), replaceButton])
+        bottom.alignment = .center
+        bottom.spacing = 8
+
+        for v in [header, textView, center, bottom] as [UIView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: topAnchor),
+            header.leadingAnchor.constraint(equalTo: leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: trailingAnchor),
+            textView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
+            textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            textView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            textView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
+            center.centerXAnchor.constraint(equalTo: textView.centerXAnchor),
+            center.centerYAnchor.constraint(equalTo: textView.centerYAnchor),
+            center.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.85),
+            bottom.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            bottom.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            bottom.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            bottom.heightAnchor.constraint(equalToConstant: 40),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func showLoading(_ message: String, engine: ProofreadEngine) {
+        textView.isHidden = true
+        spinner.startAnimating()
+        statusLabel.text = message
+        statusLabel.isHidden = false
+        setEngine(engine)
+        replaceButton.isEnabled = false
+    }
+
+    func showMessage(_ message: String) {
+        spinner.stopAnimating()
+        textView.isHidden = true
+        statusLabel.text = message
+        statusLabel.isHidden = false
+        replaceButton.isEnabled = false
+    }
+
+    func show(_ result: ProofreadResult, rtl: Bool, partial: Bool) {
+        spinner.stopAnimating()
+        setEngine(result.engine)
+        guard result.hasChanges else {
+            showMessage("Looks good. No changes needed.")
+            return
+        }
+        let changes = Proofreader.changedRanges(original: result.original, corrected: result.corrected)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.baseWritingDirection = rtl ? .rightToLeft : .natural
+        paragraph.alignment = rtl ? .right : .natural
+        let text = NSMutableAttributedString(string: result.corrected, attributes: [
+            .font: UIFont.systemFont(ofSize: 16), .foregroundColor: theme.keyText, .paragraphStyle: paragraph,
+        ])
+        for range in changes {
+            text.addAttributes([
+                .foregroundColor: theme.accent,
+                .font: UIFont.systemFont(ofSize: 16, weight: .semibold),
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+            ], range: range)
+        }
+        textView.attributedText = text
+        textView.isHidden = false
+        statusLabel.isHidden = true
+        replaceButton.isEnabled = true
+        let fixes = changes.count == 1 ? "1 fix" : "\(changes.count) fixes"
+        engineLabel.text = "\(fixes) · \(result.engine.title)" + (partial ? " · visible text only" : "")
+    }
+
+    private func setEngine(_ engine: ProofreadEngine) {
+        engineLabel.text = engine.title
     }
 }

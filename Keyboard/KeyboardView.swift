@@ -64,8 +64,13 @@ final class KeyboardView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func setRows(_ rows: [[Key]], page: KeyboardPage, theme: KeyboardTheme, settings: KeyboardSettings) {
+    /// Height of the first row relative to the others (a compact number row).
+    private var firstRowScale: CGFloat = 1
+
+    func setRows(_ rows: [[Key]], page: KeyboardPage, theme: KeyboardTheme, settings: KeyboardSettings,
+                 firstRowScale: CGFloat = 1) {
         self.rows = rows
+        self.firstRowScale = firstRowScale
         self.page = page
         self.theme = theme
         self.settings = settings
@@ -95,7 +100,8 @@ final class KeyboardView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard !rows.isEmpty else { return }
-        let rowHeight = bounds.height / CGFloat(rows.count)
+        let weights = rows.indices.map { $0 == 0 ? firstRowScale : 1 }
+        let unitHeight = bounds.height / weights.reduce(0, +)
         // iOS leaves ~6.5pt between the outer keys and the keyboard edge.
         let area = bounds.insetBy(dx: 3.25, dy: 0)
         let maxUnits = rows.map { $0.reduce(0) { $0 + $1.width } }.max() ?? 10
@@ -105,7 +111,8 @@ final class KeyboardView: UIView {
             let units = row.reduce(0) { $0 + $1.width }
             let unitWidth = area.width / max(units, 10)
             var x = area.minX + (area.width - units * unitWidth) / 2
-            let y = CGFloat(r) * rowHeight
+            let y = weights[..<r].reduce(0, +) * unitHeight
+            let rowHeight = weights[r] * unitHeight
             for key in row {
                 let frame = CGRect(x: x, y: y, width: key.width * unitWidth, height: rowHeight).integral
                 cells[index].frame = frame

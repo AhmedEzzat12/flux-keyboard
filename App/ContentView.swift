@@ -4,6 +4,7 @@ struct ContentView: View {
     @State private var tryText = ""
     @State private var path = NavigationPath()
     @State private var showFullAccess = false
+    @AppStorage("fullAccessHintDismissed") private var hintDismissed = false
     @FocusState private var tryFocused: Bool
     @StateObject private var status = SetupStatus()
     @Environment(\.scenePhase) private var scenePhase
@@ -11,16 +12,22 @@ struct ContentView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if !status.isComplete {
+                if !status.keyboardAdded {
                     Section {
-                        SetupCard(status: status) { showFullAccess = true }
+                        SetupCard()
                     }
                 }
 
-                Section("Try it") {
+                Section {
                     TextField("Type here to test the keyboard", text: $tryText, axis: .vertical)
                         .lineLimit(3...6)
                         .focused($tryFocused)
+                } header: {
+                    Text("Try it")
+                } footer: {
+                    if status.keyboardAdded && !status.fullAccessConfirmed && !hintDismissed {
+                        FullAccessHint(onOpen: { showFullAccess = true }, onDismiss: { hintDismissed = true })
+                    }
                 }
 
                 Section {
@@ -35,7 +42,6 @@ struct ContentView: View {
                     row(.dictionary, "Dictionary", "character.book.closed.fill", .brown)
                     row(.clipboard, "Clipboard", "list.clipboard.fill", .indigo)
                     row(.privacy, "Privacy", "hand.raised.fill", .blue)
-                    row(.fullAccess, "Full Access", "lock.open.fill", .green)
                 }
 
                 Section {
@@ -125,47 +131,46 @@ final class SetupStatus: ObservableObject {
     var isComplete: Bool { keyboardAdded && fullAccessConfirmed }
 }
 
+/// Shown only until the keyboard has been added.
 struct SetupCard: View {
-    @ObservedObject var status: SetupStatus
-    var onFullAccess: () -> Void
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Finish setting up").font(.title3.weight(.semibold))
-                Text("Two switches in Settings and Flux is ready.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Add Flux").font(.headline)
+            Text("Settings › Flux Keyboard › Keyboards › turn on Flux.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            } label: {
+                Text("Open Settings").frame(maxWidth: .infinity)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                check(status.keyboardAdded, "Add Flux", "Settings › Flux Keyboard › Keyboards › Flux")
-                check(status.fullAccessConfirmed, "Allow Full Access", "Haptics, clipboard and synced settings")
-            }
-            HStack(spacing: 10) {
-                Button {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                } label: {
-                    Text("Open Settings").frame(maxWidth: .infinity)
-                }
-                .prominentGlassButton()
-                Button("Why?", action: onFullAccess)
-                    .glassButton()
-            }
+            .prominentGlassButton()
             .controlSize(.large)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
+}
 
-    private func check(_ done: Bool, _ title: String, _ detail: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(done ? Color.green : Color.secondary)
-                .contentTransition(.symbolEffect(.replace))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.body.weight(.medium))
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+/// One quiet line under the test field; gone once Full Access is on or dismissed.
+struct FullAccessHint: View {
+    var onOpen: () -> Void
+    var onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock")
+            Button("Allow Full Access for haptics and clipboard", action: onOpen)
+                .buttonStyle(.plain)
+                .underline()
+            Spacer(minLength: 4)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").font(.caption2.weight(.semibold))
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
         }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.top, 4)
     }
 }
 
@@ -308,6 +313,7 @@ extension View {
 
 struct PreferencesView: View {
     @AppStorage(SettingKey.numberRow, store: AppGroup.defaults) private var numberRow = false
+    @AppStorage(SettingKey.numberRowSize, store: AppGroup.defaults) private var numberRowSize = NumberRowSize.compact.rawValue
     @AppStorage(SettingKey.emojiKey, store: AppGroup.defaults) private var emojiKey = true
     @AppStorage(SettingKey.symbolHints, store: AppGroup.defaults) private var symbolHints = true
     @AppStorage(SettingKey.keyPopup, store: AppGroup.defaults) private var keyPopup = true
@@ -326,6 +332,11 @@ struct PreferencesView: View {
                     ForEach(KeyboardLayoutID.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 Toggle("Number row", isOn: $numberRow)
+                if numberRow {
+                    Picker("Number row size", selection: $numberRowSize) {
+                        ForEach(NumberRowSize.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                }
                 Toggle("Show emoji switch key", isOn: $emojiKey)
                 Toggle("Long press for symbols", isOn: $symbolHints)
                 Toggle("Popup on key press", isOn: $keyPopup)

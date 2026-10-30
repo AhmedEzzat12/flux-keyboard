@@ -7,7 +7,7 @@ final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
 }
 
 final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate {
-    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes }
+    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes, proofread }
 
     private var settings = KeyboardSettings.load()
     private var theme = KeyboardTheme.glassLight
@@ -41,6 +41,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var deletePreviewActive = false
 
     private var clipboardTimer: Timer?
+    private var proofreadJob: Task<Void, Never>?
+    private var proofreadResult: ProofreadResult?
+    private var proofreadIsSelection = false
+    private var proofreadScopeTitle = "all text"
     private var recentClip: (item: ClipboardItem, date: Date)?
 
     // MARK: Lifecycle
@@ -158,17 +162,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private var keyboardHeight: CGFloat {
-        let rows = CGFloat(max(keyboardView.rows.count, 4))
+        var rows = CGFloat(max(keyboardView.rows.count, 4))
+        if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
         if mode == .emojiSearch { h += 44 }
         return h
     }
 
+    private var numberRowShown: Bool { page == .letters && settings.numberRow && keyboardView.rows.count > 4 }
+
     private func layoutViews() {
         let b = root.bounds
         heightConstraint?.constant = keyboardHeight
         popupLayer.frame = b
-        let fullPanel = [.emoji, .clipboard, .textEdit, .themes].contains(mode)
+        let fullPanel = [.emoji, .clipboard, .textEdit, .themes, .proofread].contains(mode)
         strip.isHidden = fullPanel || mode == .emojiSearch
         keyboardView.isHidden = fullPanel || mode == .menu
 
@@ -237,7 +244,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                                 keyboardType: textDocumentProxy.keyboardType ?? .default,
                                 returnKeyType: textDocumentProxy.returnKeyType ?? .default,
                                 needsGlobe: needsInputModeSwitchKey)
-        keyboardView.setRows(LayoutBuilder.build(ctx), page: page, theme: theme, settings: settings)
+        let rows = LayoutBuilder.build(ctx)
+        let compactFirst = page == .letters && settings.numberRow && rows.count > 4
+        keyboardView.setRows(rows, page: page, theme: theme, settings: settings,
+                             firstRowScale: compactFirst ? settings.numberRowSize.scale : 1)
         view.setNeedsLayout()
     }
 
@@ -746,6 +756,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.setMode(self.mode == .menu ? .keys : .menu)
         }
         strip.onDismiss = { [weak self] in self?.dismissKeyboard() }
+        strip.onMenuLongPress = { [weak self] in self?.startProofread() }
         strip.onToolbar = { [weak self] action in self?.perform(action) }
         strip.onPasteChip = { [weak self] in
             guard let self, let clip = self.recentClip else { return }
@@ -761,6 +772,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func perform(_ action: ToolbarAction) {
         switch action {
+        case .proofread: startProofread()
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)
@@ -773,6 +785,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     // MARK: Modes / panels
 
     private func setMode(_ newMode: Mode) {
+        if newMode != .proofread { proofreadJob?.cancel() }
         panel?.removeFromSuperview()
         panel = nil
         searchBar?.removeFromSuperview()
@@ -836,6 +849,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 self.rebuild()
             }
             panel = p
+        case .proofread:
+            let p = ProofreadPanel(theme: theme, scope: proofreadScopeTitle)
+            p.onBack = { [weak self] in self?.setMode(.keys) }
+            p.onReplace = { [weak self] in self?.applyProofread() }
+            panel = p
         }
         if let panel {
             panel.backgroundColor = .clear
@@ -844,6 +862,61 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if newMode == .keys || newMode == .menu { updateSuggestions() }
         view.setNeedsLayout()
         view.layoutIfNeeded()
+    }
+
+    // MARK: Proofread
+
+    /// Proofreads the selection if there is one, otherwise the whole field, and shows the result for review.
+    private func startProofread() {
+        let selected = proxy.selectedText ?? ""
+        let isSelection = !selected.isEmpty
+        proofreadScopeTitle = isSelection ? "selection" : "all text"
+        proofreadResult = nil
+        setMode(.proofread)
+        guard let panel = panel as? ProofreadPanel else { return }
+        let engine = Proofreader.engine(for: language)
+        panel.showLoading(isSelection ? "Checking…" : "Reading your text…", engine: engine)
+        proofreadJob?.cancel()
+        proofreadJob = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var text = selected
+            var complete = true
+            if !isSelection {
+                let snapshot = await DocumentText.readAll(self.proxy)
+                text = snapshot.text
+                complete = snapshot.complete
+            }
+            guard !Task.isCancelled, self.mode == .proofread else { return }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                panel.showMessage("There's no text to proofread yet.")
+                return
+            }
+            panel.showLoading("Checking…", engine: engine)
+            let result = await Proofreader.proofread(text, language: self.language, lexicon: self.lexicon)
+            guard !Task.isCancelled, self.mode == .proofread else { return }
+            self.proofreadResult = result
+            self.proofreadIsSelection = isSelection
+            panel.show(result, rtl: self.language.isRTL, partial: !complete)
+        }
+    }
+
+    private func applyProofread() {
+        guard let result = proofreadResult, result.hasChanges else { setMode(.keys); return }
+        let isSelection = proofreadIsSelection
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if isSelection {
+                // Inserting while text is selected replaces the selection.
+                self.proxy.insertText(result.corrected)
+            } else {
+                await DocumentText.replaceAll(self.proxy, original: result.original, corrected: result.corrected)
+            }
+            self.lastGlide = nil
+            self.lastAutocorrect = nil
+            self.setMode(.keys)
+            self.strip.show(.message("Proofread changes applied"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.updateSuggestions() }
+        }
     }
 
     /// Text inserted from a panel ends any glide / auto-space state from the keys.
@@ -857,6 +930,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func handleMenu(_ tile: MenuTile) {
         switch tile {
+        case .proofread: startProofread()
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)
@@ -866,9 +940,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             setOneHanded(oneHanded == .off ? .right : .off)
             setMode(.keys)
         case .numberRow:
-            settings.numberRow.toggle()
+            // Cycles off → compact → medium → full → off.
+            if !settings.numberRow {
+                settings.numberRow = true
+                settings.numberRowSize = .compact
+            } else if let next = NumberRowSize.allCases.drop(while: { $0 != settings.numberRowSize }).dropFirst().first {
+                settings.numberRowSize = next
+            } else {
+                settings.numberRow = false
+            }
             KeyboardSettings.set(settings.numberRow, for: SettingKey.numberRow)
-            setMode(.keys)
+            KeyboardSettings.set(settings.numberRowSize.rawValue, for: SettingKey.numberRowSize)
+            rebuild()
+            setMode(.menu)
         case .glide:
             settings.glideTyping.toggle()
             KeyboardSettings.set(settings.glideTyping, for: SettingKey.glideTyping)
