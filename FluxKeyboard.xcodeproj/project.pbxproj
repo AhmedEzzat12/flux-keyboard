@@ -21,6 +21,7 @@
 		5EA00EED4D037615E1334329 /* SuggestionStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42B417F6CE92E24401928BD /* SuggestionStrip.swift */; };
 		6ADC2228123EA65C9D7AF277 /* DictionaryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0722727CAF4292B20FAF53C4 /* DictionaryViews.swift */; };
 		70E2BD0AD90EF59BE13F10E3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5F7BD9AB769F923C338443 /* ContentView.swift */; };
+		7271D280418E7316FCF0E932 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DB920FF3EB062CE1D75EA2 /* Composer.swift */; };
 		7461A360269112BC7F684762 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A73263683E0BA8296E9948 /* KeyboardViewController.swift */; };
 		7CD60F81215BEDA0A228E313 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 58611C13CD661599413DB517 /* Assets.xcassets */; };
 		86BBB03B61E3148D309DBDA0 /* ClipboardIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E56A1FC0750671A1110FEE /* ClipboardIntent.swift */; };
@@ -64,6 +65,7 @@
 
 /* Begin PBXFileReference section */
 		00E42C145127032F74DAE190 /* SharedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSettings.swift; sourceTree = "<group>"; };
+		04DB920FF3EB062CE1D75EA2 /* Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
 		0722727CAF4292B20FAF53C4 /* DictionaryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryViews.swift; sourceTree = "<group>"; };
 		0ADC19CD09DFCF2DCA9F97AF /* Lexicon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lexicon.swift; sourceTree = "<group>"; };
 		1E1ECCFF4510FB7B1F0077C2 /* KeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardView.swift; sourceTree = "<group>"; };
@@ -122,6 +124,7 @@
 		5D171DB737EC60705CC8CBE1 /* Keyboard */ = {
 			isa = PBXGroup;
 			children = (
+				04DB920FF3EB062CE1D75EA2 /* Composer.swift */,
 				ECA32DA5F36A8053FB242995 /* DocumentText.swift */,
 				C1099D1D9642DD56CBB89C96 /* FluxKeyboardExtension.entitlements */,
 				7A504DDCA92A0811E06A1F96 /* Glass.swift */,
@@ -267,6 +270,7 @@
 			files = (
 				CB47B7739580032A3669F1B7 /* ArabicData.swift in Sources */,
 				BB35952503CDD1EC8934D728 /* Bigrams.swift in Sources */,
+				7271D280418E7316FCF0E932 /* Composer.swift in Sources */,
 				50E3DE57A7C3284E6F6EA44A /* DocumentText.swift in Sources */,
 				990CFBBF60B8F09F3C2E3B32 /* EmojiData.swift in Sources */,
 				5D887E4582B60604F41DFFF3 /* Glass.swift in Sources */,

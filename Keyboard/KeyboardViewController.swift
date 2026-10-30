@@ -7,7 +7,7 @@ final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
 }
 
 final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate {
-    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes, proofread }
+    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes, proofread, composePrompt, compose }
 
     private var settings = KeyboardSettings.load()
     private var theme = KeyboardTheme.glassLight
@@ -41,6 +41,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var deletePreviewActive = false
 
     private var clipboardTimer: Timer?
+    private var composeBar: ComposeBar?
+    private var composeQuery = ""
+    private var composeDraft = ""
+    private var composeJob: Task<Void, Never>?
     private var proofreadJob: Task<Void, Never>?
     private var proofreadResult: ProofreadResult?
     private var proofreadIsSelection = false
@@ -176,9 +180,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var rows = CGFloat(max(keyboardView.rows.count, 4))
         if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
-        if mode == .emojiSearch { h += 44 }
+        if mode == .emojiSearch || mode == .composePrompt { h += 44 }
         // Writing tools needs room for the header, chips, text and Replace without squeezing.
-        if mode == .proofread { h = max(h, stripHeight + 4 * rowHeight + 4) + 16 }
+        if mode == .proofread || mode == .compose { h = max(h, stripHeight + 4 * rowHeight + 4) + 16 }
         return h
     }
 
@@ -188,12 +192,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let b = root.bounds
         heightConstraint?.constant = keyboardHeight
         popupLayer.frame = b
-        let fullPanel = [.emoji, .clipboard, .textEdit, .themes, .proofread].contains(mode)
-        strip.isHidden = fullPanel || mode == .emojiSearch
+        let fullPanel = [.emoji, .clipboard, .textEdit, .themes, .proofread, .compose].contains(mode)
+        strip.isHidden = fullPanel || mode == .emojiSearch || mode == .composePrompt
         keyboardView.isHidden = fullPanel || mode == .menu
 
         var top: CGFloat = 0
-        if mode == .emojiSearch, let bar = searchBar {
+        if mode == .composePrompt, let bar = composeBar {
+            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
+            top = bar.frame.maxY
+        } else if mode == .emojiSearch, let bar = searchBar {
             bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
             top = bar.frame.maxY
         } else if !strip.isHidden {
@@ -353,6 +360,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     // MARK: Key events
 
     func keyboardView(_ view: KeyboardView, didEmit event: KeyEvent) {
+        // Like iOS, the copied-item suggestion is only offered until you start typing.
+        if strip.clipChip != nil, mode == .keys {
+            switch event {
+            case .insert, .space, .delete, .deleteWord, .deleteWords, .returnKey, .glide: clearClipChip(markUsed: true)
+            default: break
+            }
+        }
         switch event {
         case .keyDown(let key): feedback(for: key)
         case .insert(let text): insert(text)
@@ -408,6 +422,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func insert(_ text: String) {
+        if mode == .composePrompt {
+            composeQuery += text
+            if shift == .on { shift = .off; rebuild() }
+            composeBar?.update(query: composeQuery)
+            return
+        }
         if mode == .emojiSearch {
             emojiQuery += text.lowercased()
             refreshEmojiSearch()
@@ -468,6 +488,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func space() {
+        if mode == .composePrompt {
+            composeQuery += " "
+            composeBar?.update(query: composeQuery)
+            return
+        }
         if mode == .emojiSearch {
             emojiQuery += " "
             refreshEmojiSearch()
@@ -500,6 +525,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func returnKey() {
         if mode == .emojiSearch { return }
+        if mode == .composePrompt { startCompose(); return }
         if !currentWord.isEmpty, proxy.returnKeyType == .default || proxy.returnKeyType == nil {
             commitWord(separator: "\n")
         } else {
@@ -512,6 +538,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func deleteBackward() {
+        if mode == .composePrompt {
+            if !composeQuery.isEmpty { composeQuery.removeLast() }
+            composeBar?.update(query: composeQuery)
+            return
+        }
         if mode == .emojiSearch {
             if !emojiQuery.isEmpty { emojiQuery.removeLast() }
             refreshEmojiSearch()
@@ -540,6 +571,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func deleteWord() {
+        if mode == .composePrompt {
+            var words = composeQuery.split(separator: " ", omittingEmptySubsequences: false)
+            if !words.isEmpty { words.removeLast() }
+            composeQuery = words.joined(separator: " ")
+            composeBar?.update(query: composeQuery)
+            return
+        }
         if mode == .emojiSearch {
             emojiQuery = ""
             refreshEmojiSearch()
@@ -787,6 +825,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func perform(_ action: ToolbarAction) {
         switch action {
         case .proofread: startProofread()
+        case .write: openCompose()
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)
@@ -799,11 +838,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     // MARK: Modes / panels
 
     private func setMode(_ newMode: Mode) {
+        let previousMode = mode
         if newMode != .proofread { proofreadJob?.cancel() }
         panel?.removeFromSuperview()
         panel = nil
         searchBar?.removeFromSuperview()
         searchBar = nil
+        composeBar?.removeFromSuperview()
+        composeBar = nil
+        if newMode != .compose { composeJob?.cancel() }
         mode = newMode
         strip.menuExpanded = newMode == .menu
 
@@ -812,7 +855,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if page != .letters && page != .numberPad && page != .phonePad { page = .letters }
             rebuild()
         case .menu:
-            let p = MenuPanel(theme: theme, settings: settings, language: language, hasFullAccess: hasFullAccess)
+            let p = MenuPanel(theme: theme, settings: settings, language: language, hasFullAccess: hasFullAccess,
+                              animateIn: previousMode != .menu)
             p.onFullAccess = { [weak self] in self?.openContainerApp(path: "fullaccess") }
             p.onTile = { [weak self] tile in self?.handleMenu(tile) }
             panel = p
@@ -869,6 +913,26 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 self.rebuild()
             }
             panel = p
+        case .composePrompt:
+            page = .letters
+            if language != .arabic && composeQuery.isEmpty { shift = .on }
+            let bar = ComposeBar(theme: theme)
+            bar.onClose = { [weak self] in self?.setMode(.keys) }
+            bar.onWrite = { [weak self] in self?.startCompose() }
+            bar.onExample = { [weak self] example in
+                self?.composeQuery = example
+                self?.startCompose()
+            }
+            bar.update(query: composeQuery)
+            root.addSubview(bar)
+            composeBar = bar
+            rebuild()
+        case .compose:
+            let p = ComposePanel(theme: theme, prompt: composeQuery)
+            p.onEditPrompt = { [weak self] in self?.setMode(.composePrompt) }
+            p.onRetry = { [weak self] in self?.startCompose() }
+            p.onInsert = { [weak self] in self?.insertComposeDraft() }
+            panel = p
         case .proofread:
             let p = ProofreadPanel(theme: theme, scope: proofreadScopeTitle, task: writingTask)
             p.onBack = { [weak self] in self?.setMode(.keys) }
@@ -879,10 +943,56 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             panel.backgroundColor = .clear
             root.addSubview(panel)
         }
-        animateModeChange(to: newMode)
+        // Re-showing the same panel (e.g. after toggling a tile) updates it in place, without animating.
+        if previousMode != newMode { animateModeChange(to: newMode) }
         if newMode == .keys || newMode == .menu { updateSuggestions() }
         view.setNeedsLayout()
         view.layoutIfNeeded()
+    }
+
+    // MARK: Write (compose)
+
+    private func openCompose() {
+        guard Composer.isAvailable else {
+            flash("Write needs Apple Intelligence")
+            return
+        }
+        composeQuery = ""
+        setMode(.composePrompt)
+    }
+
+    private func startCompose() {
+        let request = composeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty else { return }
+        composeDraft = ""
+        if mode == .compose, let p = panel as? ComposePanel { p.showWriting() } else { setMode(.compose) }
+        guard let p = panel as? ComposePanel else { return }
+        let context = (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
+        composeJob?.cancel()
+        composeJob = Task { @MainActor [weak self, weak p] in
+            do {
+                let text = try await Composer.write(request: request, context: context) { partial in
+                    p?.showDraft(partial, done: false)
+                }
+                guard !Task.isCancelled else { return }
+                self?.composeDraft = text
+                p?.showDraft(text, done: true)
+            } catch is CancellationError {
+            } catch {
+                p?.showError((error as? LocalizedError)?.errorDescription ?? "Couldn't write that. Tap ↻ to try again.")
+            }
+        }
+    }
+
+    private func insertComposeDraft() {
+        guard !composeDraft.isEmpty else { return }
+        var text = composeDraft
+        if let last = before.last, !last.isWhitespace { text = (composeDraft.contains("\n") ? "\n" : " ") + text }
+        insertFromPanel(text, emoji: false)
+        composeQuery = ""
+        setMode(.keys)
+        strip.show(.message("Inserted"))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.updateSuggestions() }
     }
 
     // MARK: Proofread
@@ -981,6 +1091,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         switch newMode {
         case .keys: incoming = [keyboardView, strip]
         case .emojiSearch: incoming = [searchBar, keyboardView].compactMap { $0 }
+        case .composePrompt: incoming = [composeBar].compactMap { $0 }
         default: incoming = [panel].compactMap { $0 }
         }
         for view in incoming {
@@ -1006,6 +1117,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         switch tile {
         case .proofread: startProofread()
         case .rewrite: startWriting(.friendly)
+        case .write: openCompose()
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)

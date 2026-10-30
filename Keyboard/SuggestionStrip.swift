@@ -8,9 +8,10 @@ struct StripSuggestion {
 }
 
 enum ToolbarAction: CaseIterable {
-    case proofread, emoji, clipboard, textEdit, oneHanded, themes, settings
+    case write, proofread, emoji, clipboard, textEdit, oneHanded, themes, settings
     var symbol: String {
         switch self {
+        case .write: return "square.and.pencil"
         case .proofread: return "text.badge.checkmark"
         case .emoji: return "face.smiling"
         case .clipboard: return "list.clipboard"
@@ -22,6 +23,7 @@ enum ToolbarAction: CaseIterable {
     }
     var title: String {
         switch self {
+        case .write: return "Write"
         case .proofread: return "Proofread"
         case .emoji: return "Emoji"
         case .clipboard: return "Clipboard"

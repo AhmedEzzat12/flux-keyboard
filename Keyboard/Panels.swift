@@ -638,7 +638,7 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case proofread, rewrite, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
+    case write, proofread, rewrite, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
 }
 
 /// Control Center-style grid of round glass buttons.
@@ -662,11 +662,14 @@ final class MenuPanel: UIView {
     }
     var onFullAccess: (() -> Void)?
 
-    init(theme: KeyboardTheme, settings: KeyboardSettings, language: KeyboardLanguage, hasFullAccess: Bool) {
+    init(theme: KeyboardTheme, settings: KeyboardSettings, language: KeyboardLanguage, hasFullAccess: Bool,
+         animateIn: Bool = true) {
+        animatedIn = !animateIn
         super.init(frame: .zero)
         func tile(_ t: MenuTile) -> UIView {
             let (symbol, title, isOn): (String, String, Bool?) = {
                 switch t {
+                case .write: return ("square.and.pencil", "Write", nil)
                 case .proofread: return ("text.badge.checkmark", "Proofread", nil)
                 case .rewrite: return ("wand.and.sparkles", "Rewrite", nil)
                 case .emoji: return ("face.smiling", "Emoji", nil)
