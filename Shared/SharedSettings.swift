@@ -49,6 +49,21 @@ enum SettingKey {
     static let incognito = "incognito"
     static let emojiKey = "emojiKey"
     static let blockOffensive = "blockOffensive"
+    static let languages = "languages"
+    static let arabicDigits = "arabicDigits"
+    /// Written by the keyboard so the app can show whether Full Access is on.
+    static let fullAccessSeen = "fullAccessSeen"
+}
+
+enum KeyboardLanguage: String, CaseIterable, Identifiable {
+    case english = "en"
+    case arabic = "ar"
+    var id: String { rawValue }
+    var name: String { self == .english ? "English" : "العربية" }
+    var englishName: String { self == .english ? "English" : "Arabic" }
+    var shortCode: String { self == .english ? "EN" : "ع" }
+    var isRTL: Bool { self == .arabic }
+    var checkerLanguage: String { self == .english ? "en_US" : "ar" }
 }
 
 enum KeyboardLayoutID: String, CaseIterable, Identifiable {
@@ -104,6 +119,8 @@ struct KeyboardSettings {
     var incognito: Bool
     var emojiKey: Bool
     var blockOffensive: Bool
+    var languages: [KeyboardLanguage]
+    var arabicDigits: Bool
 
     static let defaultValues: [String: Any] = [
         SettingKey.theme: ThemeID.system.rawValue,
@@ -134,6 +151,8 @@ struct KeyboardSettings {
         SettingKey.incognito: false,
         SettingKey.emojiKey: true,
         SettingKey.blockOffensive: true,
+        SettingKey.languages: "en,ar",
+        SettingKey.arabicDigits: true,
     ]
 
     static func registerDefaults() {
@@ -171,8 +190,15 @@ struct KeyboardSettings {
             clipboard: d.bool(forKey: SettingKey.clipboard),
             incognito: d.bool(forKey: SettingKey.incognito),
             emojiKey: d.bool(forKey: SettingKey.emojiKey),
-            blockOffensive: d.bool(forKey: SettingKey.blockOffensive)
+            blockOffensive: d.bool(forKey: SettingKey.blockOffensive),
+            languages: Self.parseLanguages(d.string(forKey: SettingKey.languages)),
+            arabicDigits: d.bool(forKey: SettingKey.arabicDigits)
         )
+    }
+
+    static func parseLanguages(_ raw: String?) -> [KeyboardLanguage] {
+        let list = (raw ?? "en").split(separator: ",").compactMap { KeyboardLanguage(rawValue: String($0)) }
+        return list.isEmpty ? [.english] : list
     }
 
     static func set(_ value: Any?, for key: String) {

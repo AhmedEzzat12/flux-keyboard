@@ -9,7 +9,24 @@ struct SuggestionSet {
 
 /// Word knowledge for corrections, completions, predictions and glide typing.
 final class Lexicon {
-    static let shared = Lexicon()
+    static let shared = Lexicon(language: .english)
+    static let arabic = Lexicon(language: .arabic)
+
+    static func forLanguage(_ language: KeyboardLanguage) -> Lexicon {
+        language == .arabic ? arabic : shared
+    }
+
+    let language: KeyboardLanguage
+    let proximity: Proximity
+    private let learnedFile: String
+    private let checkerAvailable: Bool
+
+    init(language: KeyboardLanguage) {
+        self.language = language
+        proximity = Proximity(rows: LayoutBuilder.letterRows(.qwerty, language: language))
+        learnedFile = language == .english ? SharedFile.learned : "learned-words-\(language.rawValue).json"
+        checkerAvailable = UITextChecker.availableLanguages.contains { $0.hasPrefix(language.rawValue) }
+    }
 
     private(set) var ranked: [String] = []
     private var rank: [String: Int] = [:]
@@ -39,7 +56,8 @@ final class Lexicon {
     func loadIfNeeded() {
         guard !loaded else { return }
         loaded = true
-        ranked = WordList.ranked.split(separator: " ").map(String.init)
+        let source = language == .arabic ? ArabicData.ranked : WordList.ranked
+        ranked = source.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init)
         for (i, w) in ranked.enumerated() where rank[w.lowercased()] == nil {
             rank[w.lowercased()] = i
             if w.contains("'") { contractionKeys[w.lowercased().replacingOccurrences(of: "'", with: "")] = w }
@@ -49,7 +67,7 @@ final class Lexicon {
     }
 
     func reloadUserData() {
-        learned = SharedFile.load(LearnedData.self, from: SharedFile.learned) ?? LearnedData()
+        learned = SharedFile.load(LearnedData.self, from: learnedFile) ?? LearnedData()
         personal = SharedFile.load([PersonalEntry].self, from: SharedFile.personal) ?? []
     }
 
@@ -80,10 +98,12 @@ final class Lexicon {
         if let c = learned.unigrams[lower] { s += log(1 + Double(c)) * 0.9 }
         if let prev = previous?.lowercased() {
             if let c = learned.bigrams[prev]?[lower] { s += log(1 + Double(c)) * 1.6 }
-            if let list = Bigrams.table[prev], let i = list.firstIndex(of: lower) { s += 2.2 - Double(i) * 0.25 }
+            if let list = bigramTable[prev], let i = list.firstIndex(of: lower) { s += 2.2 - Double(i) * 0.25 }
         }
         return s
     }
+
+    private var bigramTable: [String: [String]] { language == .arabic ? ArabicData.bigrams : Bigrams.table }
 
     func isBlocked(_ word: String) -> Bool {
         let lower = word.lowercased()
@@ -95,9 +115,12 @@ final class Lexicon {
         if rank[lower] != nil || supplementaryWords.contains(lower) { return true }
         if (learned.unigrams[lower] ?? 0) >= 2 { return true }
         if personal.contains(where: { $0.word.lowercased() == lower }) { return true }
-        if Self.forcedContractions.contains(lower) { return false }
+        if language == .english && Self.forcedContractions.contains(lower) { return false }
+        // Without a system dictionary we can't tell; treat unknown words as fine so we don't over-correct.
+        guard checkerAvailable else { return true }
         let range = NSRange(location: 0, length: (word as NSString).length)
-        let miss = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: "en_US")
+        let miss = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false,
+                                                 language: language.checkerLanguage)
         return miss.location == NSNotFound
     }
 
@@ -137,7 +160,7 @@ final class Lexicon {
         // Apple's dictionary fills in completions our word list doesn't cover.
         if scored.count < 3, lower.count >= 2 {
             let range = NSRange(location: 0, length: (lower as NSString).length)
-            let extra = checker.completions(forPartialWordRange: range, in: lower, language: "en_US") ?? []
+            let extra = checker.completions(forPartialWordRange: range, in: lower, language: language.checkerLanguage) ?? []
             for (i, w) in extra.prefix(5).enumerated() { offer(w, -log(8000) - Double(i) * 0.1) }
         }
 
@@ -147,35 +170,35 @@ final class Lexicon {
         if lower.count >= 2 {
             let maxCost: Double = lower.count <= 3 ? 1.0 : (lower.count <= 6 ? 1.6 : 2.2)
             var pool = byFirst[lower.first!] ?? []
-            for n in Proximity.neighbors(of: lower.first!) { pool += byFirst[n] ?? [] }
+            for n in proximity.neighbors(of: lower.first!) { pool += byFirst[n] ?? [] }
             for w in pool where abs(w.count - lower.count) <= 2 {
                 let k = w.lowercased().replacingOccurrences(of: "'", with: "")
-                let cost = Proximity.editCost(lower.replacingOccurrences(of: "'", with: ""), k, limit: maxCost)
+                let cost = proximity.editCost(lower.replacingOccurrences(of: "'", with: ""), k, limit: maxCost)
                 if cost <= maxCost {
                     corrections.append((w, score(w, previous: previous) - cost * 2.6, cost))
                 }
             }
             if !known {
                 let range = NSRange(location: 0, length: (typed as NSString).length)
-                for g in (checker.guesses(forWordRange: range, in: lower, language: "en_US") ?? []).prefix(4)
+                for g in (checker.guesses(forWordRange: range, in: lower, language: language.checkerLanguage) ?? []).prefix(4)
                     where !g.contains(" ") {
-                    let cost = Proximity.editCost(lower, g.lowercased(), limit: 3)
+                    let cost = proximity.editCost(lower, g.lowercased(), limit: 3)
                     corrections.append((g, score(g, previous: previous) - cost * 2.6, cost))
                 }
             }
             for (w, s, _) in corrections { offer(w, s + 0.3) }
         }
         if let fixed = contractionKeys[lower] { offer(fixed, 5) }
-        if lower == "i" { offer("I", 5) }
+        if language == .english && lower == "i" { offer("I", 5) }
 
         var ranking = scored.sorted { $0.value > $1.value }.map { $0.key }
         // Prefer the stored casing ("I'm", proper nouns) where we have one.
         ranking = ranking.map { k in ranked[safe: rank[k] ?? -1] ?? personal.first { $0.word.lowercased() == k }?.word ?? k }
 
         var autocorrect: String?
-        if let fixed = contractionKeys[lower], Self.forcedContractions.contains(lower) {
+        if language == .english, let fixed = contractionKeys[lower], Self.forcedContractions.contains(lower) {
             autocorrect = fixed
-        } else if lower == "i" {
+        } else if language == .english && lower == "i" {
             autocorrect = "I"
         } else if !known, lower.count >= 2, let best = ranking.first {
             // The best candidate overall wins, whether it is a spelling fix or a completion.
@@ -202,16 +225,19 @@ final class Lexicon {
     func predictions(after previous: String?, sentenceStart: Bool) -> [String] {
         loadIfNeeded()
         if sentenceStart || previous == nil {
-            return ["I", "The", "Thanks", "Hi", "OK", "Yes"]
+            return language == .arabic ? ["أنا", "السلام", "شكرا", "صباح", "ممكن", "إن"]
+                                       : ["I", "The", "Thanks", "Hi", "OK", "Yes"]
         }
         let prev = previous!.lowercased()
         var scored: [String: Double] = [:]
         for (w, c) in learned.bigrams[prev] ?? [:] { scored[w] = log(1 + Double(c)) * 1.6 + 1 }
-        for (i, w) in (Bigrams.table[prev] ?? []).enumerated() {
+        for (i, w) in (bigramTable[prev] ?? []).enumerated() {
             scored[w] = max(scored[w] ?? -.infinity, 2.2 - Double(i) * 0.25)
         }
         if scored.count < 3 {
-            for w in ["the", "to", "and", "a", "of", "in", "is", "it", "you", "that"] where scored[w] == nil {
+            let fillers = language == .arabic ? ["في", "من", "على", "و", "أن", "ما", "مع", "هذا", "كل", "لا"]
+                                              : ["the", "to", "and", "a", "of", "in", "is", "it", "you", "that"]
+            for w in fillers where scored[w] == nil {
                 scored[w] = -Double(scored.count)
             }
         }
@@ -219,7 +245,7 @@ final class Lexicon {
             .sorted { $0.value > $1.value }
             .prefix(3).map { $0.key }
         return top.map { (k: String) -> String in
-            if k == "i" { return "I" }
+            if language == .english && k == "i" { return "I" }
             if let r = rank[k], let stored = ranked[safe: r] { return stored }
             return k
         }
@@ -270,13 +296,13 @@ final class Lexicon {
     func save() {
         guard unsavedChanges > 0 || !learned.blocked.isEmpty else { return }
         unsavedChanges = 0
-        SharedFile.save(learned, to: SharedFile.learned)
+        SharedFile.save(learned, to: learnedFile)
     }
 
     // MARK: Helpers
 
     func matchCase(_ word: String, to typed: String) -> String {
-        guard let f = typed.first else { return word }
+        guard language == .english, let f = typed.first else { return word }
         if typed.count > 1 && typed == typed.uppercased() && typed != typed.lowercased() { return word.uppercased() }
         if f.isUppercase { return word.prefix(1).uppercased() + word.dropFirst() }
         return word
@@ -287,31 +313,42 @@ extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
-/// QWERTY key adjacency for typo-aware edit distance.
-enum Proximity {
-    private static let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
-    private static let positions: [Character: CGPoint] = {
+/// Key adjacency for typo-aware edit distance, built from the language's letter rows.
+struct Proximity {
+    private let positions: [Character: CGPoint]
+
+    /// Letters that are commonly confused in Arabic spelling (hamza forms, taa marbuta, alef maqsura).
+    private static let lookalikes: [Set<Character>] = [
+        ["ا", "أ", "إ", "آ", "ٱ"], ["ه", "ة"], ["ي", "ى", "ئ"], ["و", "ؤ"], ["ء", "أ", "إ", "ؤ", "ئ"],
+    ]
+
+    init(rows: [String]) {
         var map: [Character: CGPoint] = [:]
         for (r, row) in rows.enumerated() {
-            for (c, ch) in row.enumerated() { map[ch] = CGPoint(x: CGFloat(c) + CGFloat(r) * 0.5, y: CGFloat(r)) }
+            let offset = (CGFloat(rows.first?.count ?? row.count) - CGFloat(row.count)) / 2
+            for (c, ch) in row.enumerated() { map[ch] = CGPoint(x: CGFloat(c) + offset, y: CGFloat(r)) }
         }
-        return map
-    }()
-
-    static func neighbors(of c: Character) -> [Character] {
-        guard let p = positions[c] else { return [] }
-        return positions.filter { $0.key != c && hypot($0.value.x - p.x, $0.value.y - p.y) < 1.3 }.map { $0.key }
+        positions = map
     }
 
-    static func substitutionCost(_ a: Character, _ b: Character) -> Double {
+    func neighbors(of c: Character) -> [Character] {
+        var result = Self.lookalikes.filter { $0.contains(c) }.flatMap { $0 }.filter { $0 != c }
+        if let p = positions[c] {
+            result += positions.filter { $0.key != c && hypot($0.value.x - p.x, $0.value.y - p.y) < 1.3 }.map { $0.key }
+        }
+        return result
+    }
+
+    func substitutionCost(_ a: Character, _ b: Character) -> Double {
         if a == b { return 0 }
+        if Self.lookalikes.contains(where: { $0.contains(a) && $0.contains(b) }) { return 0.25 }
         guard let pa = positions[a], let pb = positions[b] else { return 1 }
         let d = hypot(pa.x - pb.x, pa.y - pb.y)
         return d < 1.3 ? 0.45 : 1.0
     }
 
     /// Damerau-Levenshtein distance with cheaper substitutions for neighbouring keys.
-    static func editCost(_ a: String, _ b: String, limit: Double) -> Double {
+    func editCost(_ a: String, _ b: String, limit: Double) -> Double {
         let s = Array(a), t = Array(b)
         if s.isEmpty { return Double(t.count) }
         if t.isEmpty { return Double(s.count) }

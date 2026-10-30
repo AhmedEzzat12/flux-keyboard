@@ -14,6 +14,7 @@ enum KeyEvent {
     case shiftReleasedAfterUse      // Shift was held while typing letters
     case page(KeyboardPage)
     case emoji
+    case switchLanguage
     case cursorBegan
     case cursor(Int)
     case cursorEnded
@@ -95,12 +96,15 @@ final class KeyboardView: UIView {
         super.layoutSubviews()
         guard !rows.isEmpty else { return }
         let rowHeight = bounds.height / CGFloat(rows.count)
+        // iOS leaves ~6.5pt between the outer keys and the keyboard edge.
+        let area = bounds.insetBy(dx: 3.25, dy: 0)
+        let maxUnits = rows.map { $0.reduce(0) { $0 + $1.width } }.max() ?? 10
         var index = 0
         letterCenters = [:]
         for (r, row) in rows.enumerated() {
             let units = row.reduce(0) { $0 + $1.width }
-            let unitWidth = bounds.width / max(units, 10)
-            var x = (bounds.width - units * unitWidth) / 2
+            let unitWidth = area.width / max(units, 10)
+            var x = area.minX + (area.width - units * unitWidth) / 2
             let y = CGFloat(r) * rowHeight
             for key in row {
                 let frame = CGRect(x: x, y: y, width: key.width * unitWidth, height: rowHeight).integral
@@ -114,9 +118,8 @@ final class KeyboardView: UIView {
                 index += 1
             }
         }
-        if page == .letters, let first = rows.first(where: { $0.contains { $0.isLetter } }) {
-            keyWidth = bounds.width / max(first.reduce(0) { $0 + $1.width }, 10)
-        }
+        let letterRow = rows.first(where: { $0.contains { $0.isLetter } })
+        keyWidth = area.width / max(letterRow?.reduce(0) { $0 + $1.width } ?? maxUnits, 10)
     }
 
     func update(theme: KeyboardTheme) {
@@ -182,8 +185,12 @@ final class KeyboardView: UIView {
 
             switch view.key.kind {
             case .character, .text:
-                showPreview(for: track)
-                scheduleLongPress(track)
+                if view.key.instantAlternates {
+                    showAlternates(track)
+                } else {
+                    showPreview(for: track)
+                    scheduleLongPress(track)
+                }
             case .delete:
                 track.timer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self, weak track] _ in
                     guard let self, let track else { return }
@@ -339,6 +346,7 @@ final class KeyboardView: UIView {
         case .space: delegate?.keyboardView(self, didEmit: .space)
         case .returnKey: delegate?.keyboardView(self, didEmit: .returnKey)
         case .emoji: delegate?.keyboardView(self, didEmit: .emoji)
+        case .language: delegate?.keyboardView(self, didEmit: .switchLanguage)
         default: break
         }
         track.mode = .deleteRepeat   // Mark as done so it is not committed twice.

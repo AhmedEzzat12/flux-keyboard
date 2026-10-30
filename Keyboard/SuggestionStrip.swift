@@ -46,6 +46,7 @@ final class SuggestionStrip: UIView {
     var onDismiss: (() -> Void)?
     var onConfirmRemove: ((Bool) -> Void)?
     var onPasteChip: (() -> Void)?
+    var onFullAccessChip: (() -> Void)?
 
     private let menuButton = UIButton(type: .system)
     private let content = UIStackView()
@@ -53,6 +54,7 @@ final class SuggestionStrip: UIView {
     private var theme: KeyboardTheme
     private var current: [StripSuggestion] = []
     var showsPasteChip = false
+    var showsFullAccessChip = false
     private(set) var lastConfirmWord: String?
     var menuExpanded = false { didSet { updateMenuIcon() } }
 
@@ -60,15 +62,14 @@ final class SuggestionStrip: UIView {
         self.theme = theme
         super.init(frame: .zero)
         menuButton.addAction(UIAction { [weak self] _ in self?.onMenu?() }, for: .touchUpInside)
-        menuButton.accessibilityLabel = "Menu"
+        menuButton.accessibilityLabel = "Tools"
         addSubview(menuButton)
-        dismissButton.setImage(UIImage(systemName: "keyboard.chevron.compact.down"), for: .normal)
+        dismissButton.setImage(Glass.symbol("keyboard.chevron.compact.down", size: 16), for: .normal)
         dismissButton.accessibilityLabel = "Hide keyboard"
         dismissButton.addAction(UIAction { [weak self] _ in self?.onDismiss?() }, for: .touchUpInside)
         addSubview(dismissButton)
         content.axis = .horizontal
-        content.alignment = .fill
-        content.distribution = .fill
+        content.alignment = .center
         addSubview(content)
         updateMenuIcon()
         apply(theme: theme)
@@ -76,25 +77,24 @@ final class SuggestionStrip: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private var iconColor: UIColor { theme.stripText.withAlphaComponent(theme.isNative ? 0.72 : 0.8) }
+
     func apply(theme: KeyboardTheme) {
         self.theme = theme
-        menuButton.tintColor = theme.stripText
-        dismissButton.tintColor = theme.stripText
-        for case let b as UIButton in content.arrangedSubviews { b.tintColor = theme.stripText }
+        menuButton.tintColor = iconColor
+        dismissButton.tintColor = iconColor
     }
 
     private func updateMenuIcon() {
-        let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
-        menuButton.setImage(UIImage(systemName: menuExpanded ? "chevron.left" : "square.grid.2x2", withConfiguration: config),
-                            for: .normal)
+        menuButton.setImage(Glass.symbol(menuExpanded ? "chevron.backward" : "square.grid.2x2", size: 17), for: .normal)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let h = bounds.height
-        menuButton.frame = CGRect(x: 4, y: 0, width: 44, height: h)
-        dismissButton.frame = CGRect(x: bounds.width - 48, y: 0, width: 44, height: h)
-        let right = dismissButton.isHidden ? bounds.width - 4 : dismissButton.frame.minX
+        menuButton.frame = CGRect(x: 6, y: 0, width: 42, height: h)
+        dismissButton.frame = CGRect(x: bounds.width - 46, y: 0, width: 42, height: h)
+        let right = dismissButton.isHidden ? bounds.width - 6 : dismissButton.frame.minX
         content.frame = CGRect(x: menuButton.frame.maxX, y: 0, width: right - menuButton.frame.maxX, height: h)
     }
 
@@ -102,96 +102,119 @@ final class SuggestionStrip: UIView {
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         current = []
         dismissButton.isHidden = true
+        content.spacing = 0
+        content.isLayoutMarginsRelativeArrangement = false
         switch value {
         case .toolbar:
             dismissButton.isHidden = false
-            content.distribution = .fillEqually
-            if showsPasteChip { content.addArrangedSubview(pasteChip()) }
-            for action in ToolbarAction.allCases where !(showsPasteChip && action == .clipboard) {
-                let b = UIButton(type: .system)
-                b.setImage(UIImage(systemName: action.symbol,
-                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)), for: .normal)
-                b.tintColor = theme.stripText
-                b.accessibilityLabel = action.title
-                b.addAction(UIAction { [weak self] _ in self?.onToolbar?(action) }, for: .touchUpInside)
-                content.addArrangedSubview(b)
+            content.distribution = .equalSpacing
+            content.isLayoutMarginsRelativeArrangement = true
+            content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
+            if showsFullAccessChip {
+                content.distribution = .fill
+                content.spacing = 14
+                content.addArrangedSubview(chip("Full Access", symbol: "lock.open") { [weak self] in
+                    self?.onFullAccessChip?()
+                })
+                content.addArrangedSubview(UIView())
+                for action in [ToolbarAction.emoji, .textEdit, .themes] { content.addArrangedSubview(toolButton(action)) }
+            } else {
+                if showsPasteChip {
+                    content.addArrangedSubview(chip("Paste", symbol: "doc.on.clipboard") { [weak self] in
+                        self?.onPasteChip?()
+                    })
+                }
+                for action in ToolbarAction.allCases where !(showsPasteChip && action == .clipboard) {
+                    content.addArrangedSubview(toolButton(action))
+                }
             }
         case .suggestions(let items):
             current = items
-            content.distribution = .fillEqually
+            content.distribution = .fill
+            var buttons: [UIButton] = []
             for (i, item) in items.prefix(3).enumerated() {
                 if i > 0 { content.addArrangedSubview(separator()) }
-                content.addArrangedSubview(suggestionButton(item))
+                let b = suggestionButton(item)
+                buttons.append(b)
+                content.addArrangedSubview(b)
             }
-            // Equal widths for the buttons, fixed width for separators.
-            content.distribution = .fill
-            let buttons = content.arrangedSubviews.filter { $0 is UIButton }
-            for b in buttons.dropFirst() { b.widthAnchor.constraint(equalTo: buttons[0].widthAnchor).isActive = true }
+            for b in buttons {
+                b.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true
+                if b !== buttons[0] { b.widthAnchor.constraint(equalTo: buttons[0].widthAnchor).isActive = true }
+            }
         case .message(let text):
+            content.distribution = .fill
             let l = UILabel()
             l.text = text
             l.font = .systemFont(ofSize: 15, weight: .medium)
-            l.textColor = theme.stripText
+            l.textColor = theme.stripText.withAlphaComponent(0.8)
             l.textAlignment = .center
             l.adjustsFontSizeToFitWidth = true
             l.minimumScaleFactor = 0.7
-            content.distribution = .fill
             content.addArrangedSubview(l)
         case .confirmRemove(let word):
             lastConfirmWord = word
             content.distribution = .fill
+            content.isLayoutMarginsRelativeArrangement = true
+            content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 4)
+            content.spacing = 8
             let l = UILabel()
             l.text = "Remove “\(word)”?"
             l.font = .systemFont(ofSize: 15)
             l.textColor = theme.stripText
             l.adjustsFontSizeToFitWidth = true
             content.addArrangedSubview(l)
-            var remove = UIButton.Configuration.filled()
+            content.addArrangedSubview(UIView())
+            var cancel = Glass.button()
+            cancel.title = "Cancel"
+            cancel.buttonSize = .small
+            cancel.baseForegroundColor = theme.stripText
+            content.addArrangedSubview(UIButton(configuration: cancel, primaryAction: UIAction { [weak self] _ in
+                self?.onConfirmRemove?(false)
+            }))
+            var remove = Glass.button(prominent: true)
             remove.title = "Remove"
-            remove.baseBackgroundColor = .systemRed
-            remove.cornerStyle = .capsule
             remove.buttonSize = .small
             let rb = UIButton(configuration: remove, primaryAction: UIAction { [weak self] _ in self?.onConfirmRemove?(true) })
-            var cancel = UIButton.Configuration.gray()
-            cancel.title = "Cancel"
-            cancel.cornerStyle = .capsule
-            cancel.buttonSize = .small
-            let cb = UIButton(configuration: cancel, primaryAction: UIAction { [weak self] _ in self?.onConfirmRemove?(false) })
-            let buttons = UIStackView(arrangedSubviews: [cb, rb])
-            buttons.spacing = 8
-            buttons.alignment = .center
-            content.addArrangedSubview(buttons)
-            content.spacing = 8
+            rb.tintColor = .systemRed
+            content.addArrangedSubview(rb)
         }
         setNeedsLayout()
     }
 
-    private func pasteChip() -> UIView {
-        var config = UIButton.Configuration.gray()
-        config.image = UIImage(systemName: "doc.on.clipboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))
-        config.title = "Paste"
-        config.imagePadding = 4
-        config.cornerStyle = .capsule
-        config.buttonSize = .small
-        let b = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.onPasteChip?() })
-        b.tintColor = theme.stripText
+    private func toolButton(_ action: ToolbarAction) -> UIButton {
+        let b = UIButton(type: .system)
+        b.setImage(Glass.symbol(action.symbol, size: 17), for: .normal)
+        b.tintColor = iconColor
+        b.accessibilityLabel = action.title
+        b.addAction(UIAction { [weak self] _ in self?.onToolbar?(action) }, for: .touchUpInside)
+        b.widthAnchor.constraint(equalToConstant: 34).isActive = true
         return b
     }
 
+    private func chip(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
+        var config = Glass.button()
+        config.image = Glass.symbol(symbol, size: 13, weight: .medium)
+        config.title = title
+        config.imagePadding = 5
+        config.buttonSize = .small
+        config.titleLineBreakMode = .byTruncatingTail
+        config.baseForegroundColor = theme.stripText
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var a = $0; a.font = .systemFont(ofSize: 13, weight: .medium); return a
+        }
+        return UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+    }
+
     private func separator() -> UIView {
-        let container = UIView()
         let line = UIView()
-        line.backgroundColor = theme.stripText.withAlphaComponent(0.2)
+        line.backgroundColor = theme.stripText.withAlphaComponent(0.16)
         line.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(line)
         NSLayoutConstraint.activate([
-            container.widthAnchor.constraint(equalToConstant: 1),
             line.widthAnchor.constraint(equalToConstant: 1),
-            line.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            line.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            line.heightAnchor.constraint(equalTo: container.heightAnchor, multiplier: 0.5),
+            line.heightAnchor.constraint(equalToConstant: 22),
         ])
-        return container
+        return line
     }
 
     private func suggestionButton(_ item: StripSuggestion) -> UIButton {
@@ -199,15 +222,14 @@ final class SuggestionStrip: UIView {
         let title = item.isVerbatim ? "“\(item.text)”" : item.text
         b.setTitle(title, for: .normal)
         b.setTitleColor(theme.stripText, for: .normal)
-        b.setTitleColor(theme.stripText.withAlphaComponent(0.4), for: .highlighted)
-        b.titleLabel?.font = item.isEmoji ? .systemFont(ofSize: 24)
-            : .systemFont(ofSize: 17, weight: item.isPrimary ? .semibold : .regular)
+        b.setTitleColor(theme.stripText.withAlphaComponent(0.35), for: .highlighted)
+        let weight: UIFont.Weight = item.isPrimary ? (theme.isNative ? .medium : .semibold) : .regular
+        b.titleLabel?.font = item.isEmoji ? .systemFont(ofSize: 24) : .systemFont(ofSize: 17, weight: weight)
         b.titleLabel?.adjustsFontSizeToFitWidth = true
         b.titleLabel?.minimumScaleFactor = 0.6
         b.titleLabel?.lineBreakMode = .byClipping
         b.addAction(UIAction { [weak self] _ in self?.onSuggestion?(item) }, for: .touchUpInside)
-        let press = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
-        b.addGestureRecognizer(press)
+        b.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))
         b.accessibilityLabel = item.text
         return b
     }

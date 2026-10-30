@@ -3,11 +3,20 @@ import SwiftUI
 struct ContentView: View {
     @State private var tryText = ""
     @State private var path = NavigationPath()
+    @State private var showFullAccess = false
     @FocusState private var tryFocused: Bool
+    @StateObject private var status = SetupStatus()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if !status.isComplete {
+                    Section {
+                        SetupCard(status: status) { showFullAccess = true }
+                    }
+                }
+
                 Section("Try it") {
                     TextField("Type here to test the keyboard", text: $tryText, axis: .vertical)
                         .lineLimit(3...6)
@@ -15,42 +24,28 @@ struct ContentView: View {
                 }
 
                 Section {
-                    SetupCard()
+                    row(.languages, "Languages", "globe", .blue)
+                    row(.preferences, "Preferences", "slider.horizontal.3", .gray)
+                    row(.theme, "Theme", "paintpalette.fill", .purple)
+                    row(.correction, "Text correction", "textformat.abc.dottedunderline", .orange)
+                    row(.glide, "Glide typing", "scribble.variable", .teal)
                 }
 
                 Section {
-                    NavigationLink(value: Route.preferences) {
-                        Label("Preferences", systemImage: "slider.horizontal.3")
-                    }
-                    NavigationLink(value: Route.theme) {
-                        Label("Theme", systemImage: "paintpalette")
-                    }
-                    NavigationLink(value: Route.correction) {
-                        Label("Text correction", systemImage: "textformat.abc.dottedunderline")
-                    }
-                    NavigationLink(value: Route.glide) {
-                        Label("Glide typing", systemImage: "scribble.variable")
-                    }
-                    NavigationLink(value: Route.dictionary) {
-                        Label("Dictionary", systemImage: "character.book.closed")
-                    }
-                    NavigationLink(value: Route.clipboard) {
-                        Label("Clipboard", systemImage: "list.clipboard")
-                    }
-                    NavigationLink(value: Route.privacy) {
-                        Label("Privacy", systemImage: "hand.raised")
-                    }
+                    row(.dictionary, "Dictionary", "character.book.closed.fill", .brown)
+                    row(.clipboard, "Clipboard", "list.clipboard.fill", .indigo)
+                    row(.privacy, "Privacy", "hand.raised.fill", .blue)
+                    row(.fullAccess, "Full Access", "lock.open.fill", .green)
                 }
 
                 Section {
-                    NavigationLink(value: Route.about) {
-                        Label("About & iOS limits", systemImage: "info.circle")
-                    }
+                    row(.about, "About & iOS limits", "info.circle.fill", .gray)
                 }
             }
             .navigationTitle("Flux Keyboard")
             .navigationDestination(for: Route.self) { route in
                 switch route {
+                case .languages: LanguagesView()
                 case .preferences: PreferencesView()
                 case .theme: ThemeView()
                 case .correction: TextCorrectionView()
@@ -58,53 +53,240 @@ struct ContentView: View {
                 case .dictionary: DictionaryView()
                 case .clipboard: ClipboardSettingsView()
                 case .privacy: PrivacyView()
+                case .fullAccess: FullAccessView(status: status)
                 case .about: AboutView()
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .sheet(isPresented: $showFullAccess) {
+                NavigationStack { FullAccessView(status: status) }
+                    .presentationDetents([.large])
+            }
         }
         .onOpenURL { url in
-            if url.host == "settings" { path = NavigationPath([Route.preferences]) }
+            switch url.host {
+            case "fullaccess": showFullAccess = true
+            default: path = NavigationPath([Route.preferences])
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { status.refresh() }
+        }
+    }
+
+    /// Settings-style row with a colored rounded-square icon.
+    private func row(_ route: Route, _ title: String, _ symbol: String, _ color: Color) -> some View {
+        NavigationLink(value: route) {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 29, height: 29)
+                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
         }
     }
 }
 
 enum Route: Hashable {
-    case preferences, theme, correction, glide, dictionary, clipboard, privacy, about
+    case languages, preferences, theme, correction, glide, dictionary, clipboard, privacy, fullAccess, about
+}
+
+/// What the app can tell about the keyboard's setup.
+final class SetupStatus: ObservableObject {
+    @Published var keyboardAdded = false
+    @Published var fullAccessConfirmed = false
+
+    init() { refresh() }
+
+    func refresh() {
+        // iOS lists enabled keyboards (by bundle ID) in the global AppleKeyboards preference.
+        let keyboards = UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String] ?? []
+        keyboardAdded = keyboards.contains { $0.hasPrefix("com.ahmedsalama.flux") }
+        // The keyboard records this in the shared container, which it can only reach with Full Access.
+        fullAccessConfirmed = AppGroup.defaults.double(forKey: SettingKey.fullAccessSeen) > 0
+    }
+
+    var isComplete: Bool { keyboardAdded && fullAccessConfirmed }
 }
 
 struct SetupCard: View {
+    @ObservedObject var status: SetupStatus
+    var onFullAccess: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Set up Flux", systemImage: "keyboard")
-                .font(.headline)
-            VStack(alignment: .leading, spacing: 8) {
-                step(1, "Open Settings › Flux Keyboard › Keyboards")
-                step(2, "Turn on **Flux**")
-                step(3, "Turn on **Allow Full Access** for haptics, clipboard, and syncing these settings")
-                step(4, "In any text field, hold \(Image(systemName: "globe")) and pick Flux")
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Finish setting up").font(.title3.weight(.semibold))
+                Text("Two switches in Settings and Flux is ready.")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            Button {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            } label: {
-                Text("Open Settings").frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 10) {
+                check(status.keyboardAdded, "Add Flux", "Settings › Flux Keyboard › Keyboards › Flux")
+                check(status.fullAccessConfirmed, "Allow Full Access", "Haptics, clipboard and synced settings")
             }
-            .buttonStyle(.borderedProminent)
+            HStack(spacing: 10) {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    Text("Open Settings").frame(maxWidth: .infinity)
+                }
+                .prominentGlassButton()
+                Button("Why?", action: onFullAccess)
+                    .glassButton()
+            }
             .controlSize(.large)
         }
         .padding(.vertical, 6)
     }
 
-    private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(n)")
-                .font(.caption.weight(.bold))
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color.accentColor.opacity(0.15)))
-                .foregroundStyle(Color.accentColor)
-            Text(text)
+    private func check(_ done: Bool, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(done ? Color.green : Color.secondary)
+                .contentTransition(.symbolEffect(.replace))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct FullAccessView: View {
+    @ObservedObject var status: SetupStatus
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 12) {
+                    Image(systemName: status.fullAccessConfirmed ? "lock.open.fill" : "lock.fill")
+                        .font(.system(size: 44, weight: .medium))
+                        .foregroundStyle(status.fullAccessConfirmed ? .green : .accentColor)
+                        .frame(width: 84, height: 84)
+                        .glassBackground(cornerRadius: 42)
+                    Text(status.fullAccessConfirmed ? "Full Access is on" : "Allow Full Access")
+                        .font(.title2.weight(.bold))
+                    Text("iOS asks for this before a keyboard can vibrate, read the clipboard, or share settings with this app.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
+            }
+
+            Section("What it turns on") {
+                Label("Haptic feedback on every key", systemImage: "iphone.radiowaves.left.and.right")
+                Label("Clipboard history and Paste", systemImage: "list.clipboard")
+                Label("Settings, themes and dictionary from this app", systemImage: "arrow.triangle.2.circlepath")
+            }
+
+            Section {
+                Label("Nothing you type leaves your iPhone", systemImage: "checkmark.shield")
+                Label("No network requests, no analytics", systemImage: "wifi.slash")
+            } header: {
+                Text("Privacy")
+            } footer: {
+                Text("iOS shows the same warning for every third-party keyboard.")
+            }
+
+            Section("How to turn it on") {
+                Text("1. Tap **Open Settings** below")
+                Text("2. Tap **Keyboards**, then **Flux**")
+                Text("3. Turn on **Allow Full Access**")
+            }
+
+            Section {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    Text("Open Settings").frame(maxWidth: .infinity)
+                }
+                .prominentGlassButton()
+                .controlSize(.large)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+        }
+        .navigationTitle("Full Access")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { status.refresh() }
+    }
+}
+
+// MARK: - Languages
+
+struct LanguagesView: View {
+    @AppStorage(SettingKey.languages, store: AppGroup.defaults) private var languages = "en,ar"
+    @AppStorage(SettingKey.arabicDigits, store: AppGroup.defaults) private var arabicDigits = true
+
+    private var enabled: [KeyboardLanguage] { KeyboardSettings.parseLanguages(languages) }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(KeyboardLanguage.allCases) { lang in
+                    Toggle(isOn: binding(for: lang)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(lang.name)
+                            Text(lang.englishName).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(enabled == [lang])
+                }
+            } header: {
+                Text("Keyboard languages")
+            } footer: {
+                Text("With more than one language, tap \(Image(systemName: "globe")) on the keyboard to switch.")
+            }
+
+            if enabled.contains(.arabic) {
+                Section {
+                    Toggle("Arabic-Indic digits (١٢٣)", isOn: $arabicDigits)
+                } header: {
+                    Text("Arabic")
+                } footer: {
+                    Text("Used on the Arabic number row and symbols page. Long press any digit for the other form.")
+                }
+            }
+        }
+        .navigationTitle("Languages")
+    }
+
+    private func binding(for lang: KeyboardLanguage) -> Binding<Bool> {
+        Binding {
+            enabled.contains(lang)
+        } set: { on in
+            var list = enabled.filter { $0 != lang }
+            if on { list.append(lang) }
+            let ordered = KeyboardLanguage.allCases.filter { list.contains($0) }
+            languages = ordered.map(\.rawValue).joined(separator: ",")
+        }
+    }
+}
+
+// MARK: - Glass helpers
+
+extension View {
+    @ViewBuilder func prominentGlassButton() -> some View {
+        if #available(iOS 26.0, *) { buttonStyle(.glassProminent) } else { buttonStyle(.borderedProminent) }
+    }
+
+    @ViewBuilder func glassButton() -> some View {
+        if #available(iOS 26.0, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
+    }
+
+    @ViewBuilder func glassBackground(cornerRadius: CGFloat) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
     }
 }
@@ -267,7 +449,8 @@ struct ThemePreview: View {
             }
         }
         .padding(8)
-        .background(Color(theme.background), in: RoundedRectangle(cornerRadius: 14))
+        .background(theme.isNative ? Color(uiColor: theme.isDark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.86, green: 0.87, blue: 0.9, alpha: 1)) : Color(theme.background),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

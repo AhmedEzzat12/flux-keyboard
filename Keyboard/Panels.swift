@@ -9,9 +9,11 @@ final class PanelHeader: UIView {
 
     init(title: String, theme: KeyboardTheme, onBack: @escaping () -> Void) {
         super.init(frame: .zero)
-        backButton.setImage(UIImage(systemName: "chevron.left",
-                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
-        backButton.tintColor = theme.stripText
+        var back = Glass.button()
+        back.image = Glass.symbol("chevron.backward", size: 15, weight: .semibold)
+        back.cornerStyle = .capsule
+        back.baseForegroundColor = theme.stripText
+        backButton.configuration = back
         backButton.accessibilityLabel = "Back"
         backButton.addAction(UIAction { _ in onBack() }, for: .touchUpInside)
         titleLabel.text = title
@@ -25,12 +27,13 @@ final class PanelHeader: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            backButton.widthAnchor.constraint(equalToConstant: 40),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            backButton.widthAnchor.constraint(equalToConstant: 36),
+            backButton.heightAnchor.constraint(equalToConstant: 36),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: 44),
+            heightAnchor.constraint(equalToConstant: 48),
         ])
     }
 
@@ -58,14 +61,14 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     static let recentKey = "recentEmoji"
     static let toneKey = "emojiTones"
 
-    init(theme: KeyboardTheme) {
+    init(theme: KeyboardTheme, lettersLabel: String = "ABC") {
         self.theme = theme
         super.init(frame: .zero)
         buildSections()
 
         // Top row: search + emoji / emoticon switch
-        var searchConfig = UIButton.Configuration.gray()
-        searchConfig.image = UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))
+        var searchConfig = Glass.button()
+        searchConfig.image = Glass.symbol("magnifyingglass", size: 14, weight: .medium)
         searchConfig.title = "Search emoji"
         searchConfig.imagePadding = 6
         searchConfig.cornerStyle = .capsule
@@ -117,7 +120,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
         // Bottom bar: ABC, categories, delete
         let abc = UIButton(type: .system)
-        abc.setTitle("ABC", for: .normal)
+        abc.setTitle(lettersLabel, for: .normal)
         abc.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         abc.tintColor = theme.stripText
         abc.addAction(UIAction { [weak self] _ in self?.onABC?() }, for: .touchUpInside)
@@ -520,13 +523,14 @@ final class TextEditPanel: UIView {
         self.header = header
         func button(_ symbol: String, _ title: String?, _ action: EditAction, repeats: Bool = false) -> UIButton {
             var c = UIButton.Configuration.filled()
-            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))
+            c.image = Glass.symbol(symbol, size: 17)
             c.title = title
             c.imagePlacement = .top
             c.imagePadding = 4
-            c.baseBackgroundColor = theme.key
+            c.baseBackgroundColor = theme.specialKey
             c.baseForegroundColor = theme.keyText
-            c.cornerStyle = .medium
+            c.background.cornerRadius = theme.cornerRadius
+            c.cornerStyle = .fixed
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
                 var a = $0; a.font = .systemFont(ofSize: 12); return a
             }
@@ -560,7 +564,7 @@ final class TextEditPanel: UIView {
                  button("doc.on.clipboard", "Paste", .paste), button("delete.left", "Delete", .delete, repeats: true)]),
         ])
         grid.axis = .vertical
-        grid.spacing = 6
+        grid.spacing = 8
         grid.distribution = .fillEqually
         let stack = UIStackView(arrangedSubviews: [header, grid])
         stack.axis = .vertical
@@ -583,65 +587,90 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case emoji, clipboard, textEdit, oneHanded, themes, numberRow, glide, autocorrect, incognito, settings
+    case emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
 }
 
+/// Control Center-style grid of round glass buttons.
 final class MenuPanel: UIView {
     var onTile: ((MenuTile) -> Void)?
+    var onFullAccess: (() -> Void)?
 
-    init(theme: KeyboardTheme, settings: KeyboardSettings) {
+    init(theme: KeyboardTheme, settings: KeyboardSettings, language: KeyboardLanguage, hasFullAccess: Bool) {
         super.init(frame: .zero)
         func tile(_ t: MenuTile) -> UIView {
             let (symbol, title, isOn): (String, String, Bool?) = {
                 switch t {
                 case .emoji: return ("face.smiling", "Emoji", nil)
                 case .clipboard: return ("list.clipboard", "Clipboard", nil)
-                case .textEdit: return ("character.cursor.ibeam", "Text editing", nil)
+                case .textEdit: return ("character.cursor.ibeam", "Editing", nil)
                 case .oneHanded: return ("hand.raised", "One-handed", settings.oneHanded != .off)
                 case .themes: return ("paintpalette", "Theme", nil)
-                case .numberRow: return ("textformat.123", "Number row", settings.numberRow)
-                case .glide: return ("scribble.variable", "Glide typing", settings.glideTyping)
+                case .language: return ("globe", language == .english ? "العربية" : "English", nil)
+                case .numberRow: return ("textformat.123", "Numbers", settings.numberRow)
+                case .glide: return ("scribble.variable", "Glide", settings.glideTyping)
                 case .autocorrect: return ("textformat.abc.dottedunderline", "Autocorrect", settings.autoCorrect)
                 case .incognito: return ("eyeglasses", "Incognito", settings.incognito)
                 case .settings: return ("gearshape", "Settings", nil)
                 }
             }()
-            var c = isOn == true ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
-            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))
-            c.imagePlacement = .top
-            c.imagePadding = 6
-            c.cornerStyle = .large
-            c.baseBackgroundColor = theme.accent
-            c.baseForegroundColor = isOn == true ? theme.accentText : theme.keyText
-            var attributed = AttributedString(title)
-            attributed.font = .systemFont(ofSize: 11)
-            attributed.paragraphStyle = { let p = NSMutableParagraphStyle(); p.alignment = .center; return p }()
-            c.attributedTitle = attributed
-            c.titleLineBreakMode = .byWordWrapping
-            c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2)
+            var c = Glass.button(prominent: isOn == true)
+            c.image = Glass.symbol(symbol, size: 19)
+            c.cornerStyle = .capsule
+            c.baseForegroundColor = isOn == true ? theme.accentText : theme.stripText
             let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.onTile?(t) })
+            b.tintColor = theme.accent
+            b.accessibilityLabel = title
             if isOn != nil { b.accessibilityValue = isOn == true ? "On" : "Off" }
-            return b
+            b.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 50),
+                                         b.heightAnchor.constraint(equalToConstant: 50)])
+            let label = UILabel()
+            label.text = title
+            label.font = .systemFont(ofSize: 11, weight: .medium)
+            label.textColor = theme.stripText.withAlphaComponent(0.85)
+            label.textAlignment = .center
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.8
+            let stack = UIStackView(arrangedSubviews: [b, label])
+            stack.axis = .vertical
+            stack.alignment = .center
+            stack.spacing = 5
+            return stack
         }
         let tiles = MenuTile.allCases.map(tile)
-        let rows = stride(from: 0, to: tiles.count, by: 5).map { i -> UIStackView in
-            let s = UIStackView(arrangedSubviews: Array(tiles[i..<min(i + 5, tiles.count)]))
+        let perRow = 6
+        let rows = stride(from: 0, to: tiles.count, by: perRow).map { i -> UIStackView in
+            var views = Array(tiles[i..<min(i + perRow, tiles.count)])
+            while views.count < perRow { views.append(UIView()) }
+            let s = UIStackView(arrangedSubviews: views)
             s.distribution = .fillEqually
-            s.spacing = 4
+            s.alignment = .top
             return s
         }
-        let grid = UIStackView(arrangedSubviews: rows)
+        var sections: [UIView] = []
+        if !hasFullAccess {
+            var c = Glass.button()
+            c.image = Glass.symbol("lock.open", size: 13, weight: .medium)
+            c.title = "Allow Full Access for haptics & clipboard"
+            c.imagePadding = 6
+            c.buttonSize = .small
+            c.baseForegroundColor = theme.stripText
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+                var a = $0; a.font = .systemFont(ofSize: 13, weight: .medium); return a
+            }
+            sections.append(UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.onFullAccess?() }))
+        }
+        sections += rows
+        let grid = UIStackView(arrangedSubviews: sections)
         grid.axis = .vertical
-        grid.distribution = .fillEqually
-        grid.spacing = 8
+        grid.alignment = .fill
+        grid.spacing = 12
         grid.translatesAutoresizingMaskIntoConstraints = false
         addSubview(grid)
         NSLayoutConstraint.activate([
             grid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             grid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            grid.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            grid.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -12),
-            grid.heightAnchor.constraint(lessThanOrEqualToConstant: 170),
+            grid.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -706,7 +735,8 @@ final class ThemePanel: UIView {
             super.init(frame: .zero)
             let preview = UIView()
             preview.backgroundColor = theme.background
-            preview.layer.cornerRadius = 10
+            preview.layer.cornerRadius = 14
+            preview.layer.cornerCurve = .continuous
             preview.layer.borderWidth = selected ? 3 : 0.5
             preview.layer.borderColor = selected ? accent.cgColor : UIColor.separator.cgColor
             preview.isUserInteractionEnabled = false

@@ -10,8 +10,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes }
 
     private var settings = KeyboardSettings.load()
-    private var theme = KeyboardTheme.nativeLight
-    private let lexicon = Lexicon.shared
+    private var theme = KeyboardTheme.glassLight
+    private var lexicon: Lexicon { Lexicon.forLanguage(language) }
+    private var language: KeyboardLanguage = .english
+    private static let languageKey = "currentLanguage"
 
     private var root: KeyboardInputView!
     private var strip: SuggestionStrip!
@@ -71,16 +73,29 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
         DispatchQueue.global(qos: .userInitiated).async {
             Lexicon.shared.loadIfNeeded()
+            Lexicon.arabic.loadIfNeeded()
             _ = EmojiData.keywordIndex
         }
-        requestSupplementaryLexicon { [weak self] lex in self?.lexicon.addSupplementary(lex) }
+        requestSupplementaryLexicon { lex in
+            Lexicon.shared.addSupplementary(lex)
+            Lexicon.arabic.addSupplementary(lex)
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         settings = KeyboardSettings.load()
-        lexicon.blockOffensive = settings.blockOffensive
-        lexicon.reloadUserData()
+        for lex in [Lexicon.shared, Lexicon.arabic] {
+            lex.blockOffensive = settings.blockOffensive
+            lex.reloadUserData()
+        }
+        let saved = KeyboardLanguage(rawValue: UserDefaults.standard.string(forKey: Self.languageKey) ?? "")
+        language = saved.flatMap { settings.languages.contains($0) ? $0 : nil } ?? settings.languages[0]
+        if hasFullAccess {
+            // Lets the app show that Full Access is on (the shared container needs Full Access).
+            AppGroup.defaults.set(Date().timeIntervalSince1970, forKey: SettingKey.fullAccessSeen)
+        }
+        strip.showsFullAccessChip = !hasFullAccess
         oneHanded = settings.oneHanded
         mode = .keys
         page = initialPage()
@@ -102,7 +117,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        lexicon.save()
+        Lexicon.shared.save()
+        Lexicon.arabic.save()
         keyboardView.cancelAllTouches()
     }
 
@@ -193,7 +209,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func applyTheme() {
         theme = resolveTheme()
         // Native: keep the system glass backdrop, tinted so busy content behind doesn't show through.
-        root.backgroundColor = theme.usesSystemBackdrop ? theme.background.withAlphaComponent(0.7) : theme.background
+        // The iOS glass theme draws no background: the system keyboard glass shows through.
+        root.backgroundColor = theme.isNative ? .clear : theme.background
+        strip.semanticContentAttribute = language.isRTL ? .forceRightToLeft : .forceLeftToRight
         strip.apply(theme: theme)
         keyboardView.update(theme: theme)
         buildOneHandedColumn()
@@ -211,10 +229,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func rebuild() {
-        let ctx = LayoutContext(page: page, shift: shift, layout: settings.layout, settings: settings,
+        let ctx = LayoutContext(page: page, shift: language == .arabic ? .off : shift, layout: settings.layout,
+                                language: language, settings: settings, theme: theme,
                                 keyboardType: textDocumentProxy.keyboardType ?? .default,
                                 returnKeyType: textDocumentProxy.returnKeyType ?? .default,
-                                needsGlobe: needsInputModeSwitchKey, hasText: textDocumentProxy.hasText)
+                                needsGlobe: needsInputModeSwitchKey)
         keyboardView.setRows(LayoutBuilder.build(ctx), page: page, theme: theme, settings: settings)
         view.setNeedsLayout()
     }
@@ -332,6 +351,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             rebuild()
             if p == .letters { updateShiftForContext() }
         case .emoji: setMode(.emoji)
+        case .switchLanguage: switchLanguage()
         case .cursorBegan: strip.show(.message("◀  Move cursor  ▶"))
         case .cursor(let n):
             proxy.adjustTextPosition(byCharacterOffset: n)
@@ -527,8 +547,30 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Shift / auto-capitalization
 
+    private func switchLanguage(to target: KeyboardLanguage? = nil) {
+        let list = settings.languages
+        guard list.count > 1 || target != nil else { return }
+        let next = target ?? list[((list.firstIndex(of: language) ?? 0) + 1) % list.count]
+        language = next
+        UserDefaults.standard.set(next.rawValue, forKey: Self.languageKey)
+        if page == .moreSymbols { page = .symbols }
+        lastGlide = nil
+        lastAutocorrect = nil
+        suggestionSet = nil
+        shift = .off
+        applyTheme()
+        rebuild()
+        updateShiftForContext()
+        strip.show(.message(next.name))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.updateSuggestions() }
+    }
+
     private func updateShiftForContext() {
         guard page == .letters, shift != .locked else { return }
+        guard language != .arabic else {
+            if shift != .off { shift = .off; rebuild() }
+            return
+        }
         let wanted: Bool
         if !settings.autoCapitalize {
             wanted = false
@@ -563,7 +605,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func updateSuggestions() {
         guard mode == .keys || mode == .menu else { return }
         if deletePreviewActive { return }
-        if mode == .menu { strip.show(.toolbar); return }
+        if mode == .menu { strip.show(.message("Tools")); return }
         let t = proxy.keyboardType ?? .default
         let numeric = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(t)
         guard settings.showSuggestions, !numeric, !(proxy.isSecureTextEntry ?? false) else {
@@ -703,6 +745,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         strip.onDismiss = { [weak self] in self?.dismissKeyboard() }
         strip.onToolbar = { [weak self] action in self?.perform(action) }
         strip.onPasteChip = { [weak self] in self?.pasteFromSystem() }
+        strip.onFullAccessChip = { [weak self] in self?.openContainerApp(path: "fullaccess") }
     }
 
     private var pendingRemoval: String? {
@@ -736,11 +779,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if page != .letters && page != .numberPad && page != .phonePad { page = .letters }
             rebuild()
         case .menu:
-            let p = MenuPanel(theme: theme, settings: settings)
+            let p = MenuPanel(theme: theme, settings: settings, language: language, hasFullAccess: hasFullAccess)
+            p.onFullAccess = { [weak self] in self?.openContainerApp(path: "fullaccess") }
             p.onTile = { [weak self] tile in self?.handleMenu(tile) }
             panel = p
         case .emoji:
-            let p = EmojiPanel(theme: theme)
+            let p = EmojiPanel(theme: theme, lettersLabel: language == .arabic ? "أبج" : "ABC")
             p.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
             p.onDelete = { [weak self] in self?.proxy.deleteBackward() }
             p.onABC = { [weak self] in self?.setMode(.keys) }
@@ -827,6 +871,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             settings.autoCorrect.toggle()
             KeyboardSettings.set(settings.autoCorrect, for: SettingKey.autoCorrect)
             setMode(.menu)
+        case .language:
+            switchLanguage(to: language == .english ? .arabic : .english)
+            setMode(.keys)
         case .incognito:
             settings.incognito.toggle()
             KeyboardSettings.set(settings.incognito, for: SettingKey.incognito)
@@ -919,8 +966,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Opening the app
 
-    private func openContainerApp() {
-        guard let url = URL(string: "fluxkeyboard://settings") else { return }
+    private func openContainerApp(path: String = "settings") {
+        guard let url = URL(string: "fluxkeyboard://\(path)") else { return }
         // Keyboards have no public API to open URLs; walk the responder chain to the host application.
         var responder: UIResponder? = self
         let selector = NSSelectorFromString("openURL:options:completionHandler:")

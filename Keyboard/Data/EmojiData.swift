@@ -86,6 +86,7 @@ enum EmojiData {
             }
         }
         for (k, v) in extraKeywords { index[k] = v + (index[k] ?? []).filter { !v.contains($0) } }
+        for (k, v) in ArabicData.emojiKeywords { index[k] = v }
         return index
     }()
 
