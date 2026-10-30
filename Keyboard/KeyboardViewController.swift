@@ -45,6 +45,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var proofreadResult: ProofreadResult?
     private var proofreadIsSelection = false
     private var proofreadScopeTitle = "all text"
+    private var writingTask: WritingTask = .proofread
+    private var writingSource: (text: String, complete: Bool)?
+    private var writingCache: [WritingTask: ProofreadResult] = [:]
     private var recentClip: (item: ClipboardItem, date: Date)?
 
     // MARK: Lifecycle
@@ -850,7 +853,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
             panel = p
         case .proofread:
-            let p = ProofreadPanel(theme: theme, scope: proofreadScopeTitle)
+            let p = ProofreadPanel(theme: theme, scope: proofreadScopeTitle, task: writingTask)
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onReplace = { [weak self] in self?.applyProofread() }
             panel = p
@@ -866,16 +869,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Proofread
 
-    /// Proofreads the selection if there is one, otherwise the whole field, and shows the result for review.
-    private func startProofread() {
+    /// Opens Writing tools on the selection if there is one, otherwise the whole field.
+    private func startProofread() { startWriting(.proofread) }
+
+    private func startWriting(_ task: WritingTask) {
         let selected = proxy.selectedText ?? ""
         let isSelection = !selected.isEmpty
         proofreadScopeTitle = isSelection ? "selection" : "all text"
         proofreadResult = nil
+        writingSource = nil
+        writingCache = [:]
+        proofreadIsSelection = isSelection
+        writingTask = task
         setMode(.proofread)
         guard let panel = panel as? ProofreadPanel else { return }
-        let engine = Proofreader.engine(for: language)
-        panel.showLoading(isSelection ? "Checking…" : "Reading your text…", engine: engine)
+        panel.onSelectTask = { [weak self] t in self?.runWriting(t) }
+        panel.showLoading(isSelection ? "Working…" : "Reading your text…", engine: Proofreader.engine(for: language))
         proofreadJob?.cancel()
         proofreadJob = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -888,15 +897,43 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
             guard !Task.isCancelled, self.mode == .proofread else { return }
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                panel.showMessage("There's no text to proofread yet.")
+                panel.showMessage("There's no text to work on yet.")
                 return
             }
-            panel.showLoading("Checking…", engine: engine)
-            let result = await Proofreader.proofread(text, language: self.language, lexicon: self.lexicon)
-            guard !Task.isCancelled, self.mode == .proofread else { return }
+            self.writingSource = (text, complete)
+            self.runWriting(task)
+        }
+    }
+
+    /// Runs a writing task on the text already read; results are cached per task.
+    private func runWriting(_ task: WritingTask) {
+        writingTask = task
+        guard let panel = panel as? ProofreadPanel, let source = writingSource else { return }
+        if let cached = writingCache[task] {
+            proofreadResult = cached
+            panel.show(cached, rtl: language.isRTL, partial: !source.complete)
+            return
+        }
+        let engine = Proofreader.engine(for: language)
+        if engine == .basic && !Proofreader.hasFallback(task) {
+            proofreadResult = nil
+            panel.showMessage("\(task.title) needs Apple Intelligence. Turn it on in Settings › Apple Intelligence & Siri.")
+            return
+        }
+        panel.showLoading(task == .proofread ? "Checking…" : "Rewriting…", engine: engine)
+        proofreadJob?.cancel()
+        proofreadJob = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await Proofreader.run(task, on: source.text, language: self.language, lexicon: self.lexicon)
+            guard !Task.isCancelled, self.mode == .proofread, self.writingTask == task else { return }
+            guard let result, result.hasChanges || task == .proofread else {
+                self.proofreadResult = nil
+                panel.showMessage("Couldn't make a good \(task.title.lowercased()) version. Tap \(task.title) to try again.")
+                return
+            }
+            self.writingCache[task] = result
             self.proofreadResult = result
-            self.proofreadIsSelection = isSelection
-            panel.show(result, rtl: self.language.isRTL, partial: !complete)
+            panel.show(result, rtl: self.language.isRTL, partial: !source.complete)
         }
     }
 
@@ -914,7 +951,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.lastGlide = nil
             self.lastAutocorrect = nil
             self.setMode(.keys)
-            self.strip.show(.message("Proofread changes applied"))
+            self.strip.show(.message(result.task == .proofread ? "Fixes applied" : "\(result.task.title) version applied"))
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.updateSuggestions() }
         }
     }
@@ -931,6 +968,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func handleMenu(_ tile: MenuTile) {
         switch tile {
         case .proofread: startProofread()
+        case .rewrite: startWriting(.friendly)
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)

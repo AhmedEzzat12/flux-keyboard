@@ -630,7 +630,7 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case proofread, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
+    case proofread, rewrite, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
 }
 
 /// Control Center-style grid of round glass buttons.
@@ -644,6 +644,7 @@ final class MenuPanel: UIView {
             let (symbol, title, isOn): (String, String, Bool?) = {
                 switch t {
                 case .proofread: return ("text.badge.checkmark", "Proofread", nil)
+                case .rewrite: return ("wand.and.sparkles", "Rewrite", nil)
                 case .emoji: return ("face.smiling", "Emoji", nil)
                 case .clipboard: return ("list.clipboard", "Clipboard", nil)
                 case .textEdit: return ("character.cursor.ibeam", "Editing", nil)
@@ -814,8 +815,12 @@ final class ThemePanel: UIView {
 final class ProofreadPanel: UIView {
     var onBack: (() -> Void)?
     var onReplace: (() -> Void)?
+    var onSelectTask: ((WritingTask) -> Void)?
 
     private let theme: KeyboardTheme
+    private let taskBar = UIStackView()
+    private var taskButtons: [WritingTask: UIButton] = [:]
+    private(set) var selectedTask: WritingTask
     private let textView = UITextView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let statusLabel = UILabel()
@@ -823,15 +828,16 @@ final class ProofreadPanel: UIView {
     private let replaceButton: UIButton
     private let header: PanelHeader
 
-    init(theme: KeyboardTheme, scope: String) {
+    init(theme: KeyboardTheme, scope: String, task: WritingTask) {
         self.theme = theme
+        self.selectedTask = task
         var replace = Glass.button(prominent: true)
         replace.title = "Replace"
         replace.image = Glass.symbol("checkmark", size: 13, weight: .semibold)
         replace.imagePadding = 5
         replace.buttonSize = .medium
         replaceButton = UIButton(configuration: replace)
-        header = PanelHeader(title: "Proofread \(scope)", theme: theme) {}
+        header = PanelHeader(title: "Writing tools", theme: theme) {}
         super.init(frame: .zero)
         header.backButton.addAction(UIAction { [weak self] _ in self?.onBack?() }, for: .touchUpInside)
         replaceButton.tintColor = theme.accent
@@ -864,11 +870,36 @@ final class ProofreadPanel: UIView {
         center.spacing = 8
         center.alignment = .center
 
+        // Chips: Proofread, Friendly, Professional, Shorter, Longer, Emojify.
+        let taskScroll = UIScrollView()
+        taskScroll.showsHorizontalScrollIndicator = false
+        taskBar.spacing = 6
+        taskBar.translatesAutoresizingMaskIntoConstraints = false
+        taskScroll.addSubview(taskBar)
+        for t in WritingTask.allCases {
+            let b = UIButton(configuration: Glass.button())
+            b.addAction(UIAction { [weak self] _ in self?.select(t) }, for: .touchUpInside)
+            taskButtons[t] = b
+            taskBar.addArrangedSubview(b)
+        }
+        NSLayoutConstraint.activate([
+            taskBar.leadingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.leadingAnchor, constant: 8),
+            taskBar.trailingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.trailingAnchor, constant: -8),
+            taskBar.topAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.topAnchor),
+            taskBar.bottomAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.bottomAnchor),
+            taskBar.heightAnchor.constraint(equalTo: taskScroll.frameLayoutGuide.heightAnchor),
+        ])
+        let scopeLabel = UILabel()
+        scopeLabel.text = scope.capitalized
+        scopeLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        scopeLabel.textColor = theme.stripText.withAlphaComponent(0.55)
+        header.accessoryContainer.addArrangedSubview(scopeLabel)
+
         let bottom = UIStackView(arrangedSubviews: [engineLabel, UIView(), replaceButton])
         bottom.alignment = .center
         bottom.spacing = 8
 
-        for v in [header, textView, center, bottom] as [UIView] {
+        for v in [header, taskScroll, textView, center, bottom] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -876,7 +907,11 @@ final class ProofreadPanel: UIView {
             header.topAnchor.constraint(equalTo: topAnchor),
             header.leadingAnchor.constraint(equalTo: leadingAnchor),
             header.trailingAnchor.constraint(equalTo: trailingAnchor),
-            textView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
+            taskScroll.topAnchor.constraint(equalTo: header.bottomAnchor),
+            taskScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            taskScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            taskScroll.heightAnchor.constraint(equalToConstant: 36),
+            textView.topAnchor.constraint(equalTo: taskScroll.bottomAnchor, constant: 8),
             textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             textView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             textView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
@@ -891,6 +926,36 @@ final class ProofreadPanel: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func select(_ task: WritingTask) {
+        // Tapping the current chip again retries it.
+        selectedTask = task
+        refreshChips()
+        onSelectTask?(task)
+    }
+
+    private func refreshChips() {
+        for (t, b) in taskButtons {
+            let on = t == selectedTask
+            var c = Glass.button(prominent: on)
+            c.title = t.title
+            c.image = Glass.symbol(t.symbol, size: 12, weight: .medium)
+            c.imagePadding = 4
+            c.buttonSize = .small
+            c.baseForegroundColor = on ? .white : theme.stripText
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+                var a = $0; a.font = .systemFont(ofSize: 13, weight: .medium); return a
+            }
+            b.configuration = c
+            b.tintColor = theme.accent
+            b.accessibilityTraits = on ? [.button, .selected] : .button
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refreshChips()
+    }
 
     func showLoading(_ message: String, engine: ProofreadEngine) {
         textView.isHidden = true
@@ -913,10 +978,11 @@ final class ProofreadPanel: UIView {
         spinner.stopAnimating()
         setEngine(result.engine)
         guard result.hasChanges else {
-            showMessage("Looks good. No changes needed.")
+            showMessage(result.task == .proofread ? "Looks good. No changes needed." : "No changes for this style.")
             return
         }
-        let changes = Proofreader.changedRanges(original: result.original, corrected: result.corrected)
+        let isProofread = result.task == .proofread
+        let changes = isProofread ? Proofreader.changedRanges(original: result.original, corrected: result.corrected) : []
         let paragraph = NSMutableParagraphStyle()
         paragraph.baseWritingDirection = rtl ? .rightToLeft : .natural
         paragraph.alignment = rtl ? .right : .natural
@@ -934,8 +1000,8 @@ final class ProofreadPanel: UIView {
         textView.isHidden = false
         statusLabel.isHidden = true
         replaceButton.isEnabled = true
-        let fixes = changes.count == 1 ? "1 fix" : "\(changes.count) fixes"
-        engineLabel.text = "\(fixes) · \(result.engine.title)" + (partial ? " · visible text only" : "")
+        let summary = isProofread ? (changes.count == 1 ? "1 fix" : "\(changes.count) fixes") : result.task.title
+        engineLabel.text = "\(summary) · \(result.engine.title)" + (partial ? " · visible text only" : "")
     }
 
     private func setEngine(_ engine: ProofreadEngine) {
