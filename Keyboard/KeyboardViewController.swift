@@ -40,7 +40,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var haptic: UIImpactFeedbackGenerator?
     private var deletePreviewActive = false
 
-    private static let pasteboardCountKey = "lastPasteboardChange"
+    private var clipboardTimer: Timer?
+    private var recentClip: (item: ClipboardItem, date: Date)?
 
     // MARK: Lifecycle
 
@@ -108,7 +109,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         } else {
             haptic = nil
         }
-        strip.showsPasteChip = hasNewClipboardContent()
+        startClipboardWatcher()
         applyTheme()
         rebuild()
         updateShiftForContext()
@@ -119,6 +120,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         super.viewWillDisappear(animated)
         Lexicon.shared.save()
         Lexicon.arabic.save()
+        clipboardTimer?.invalidate()
+        clipboardTimer = nil
         keyboardView.cancelAllTouches()
     }
 
@@ -744,7 +747,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         strip.onDismiss = { [weak self] in self?.dismissKeyboard() }
         strip.onToolbar = { [weak self] action in self?.perform(action) }
-        strip.onPasteChip = { [weak self] in self?.pasteFromSystem() }
+        strip.onPasteChip = { [weak self] in
+            guard let self, let clip = self.recentClip else { return }
+            self.useClip(clip.item)
+        }
         strip.onFullAccessChip = { [weak self] in self?.openContainerApp(path: "fullaccess") }
     }
 
@@ -802,10 +808,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             rebuild()
             refreshEmojiSearch()
         case .clipboard:
-            captureClipboard()
+            if settings.clipboard && hasFullAccess { ClipboardStore.captureIfChanged() }
             let p = ClipboardPanel(theme: theme, hasFullAccess: hasFullAccess, enabled: settings.clipboard)
             p.onBack = { [weak self] in self?.setMode(.keys) }
-            p.onPaste = { [weak self] text in self?.insertFromPanel(text, emoji: false) }
+            p.onPaste = { [weak self] item in self?.useClip(item) }
             panel = p
         case .textEdit:
             let p = TextEditPanel(theme: theme)
@@ -910,8 +916,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
             guard hasFullAccess else { flash("Copy needs Full Access"); return }
             UIPasteboard.general.string = selected
-            rememberPasteboard()
-            if settings.clipboard { ClipboardStore.add(selected) }
+            if settings.clipboard { ClipboardStore.captureIfChanged() }
             if action == .cut { proxy.deleteBackward() }
         case .paste:
             pasteFromSystem()
@@ -937,30 +942,56 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Clipboard
 
-    private func hasNewClipboardContent() -> Bool {
-        guard hasFullAccess, settings.clipboard else { return false }
-        let count = UIPasteboard.general.changeCount
-        return count != UserDefaults.standard.integer(forKey: Self.pasteboardCountKey) && UIPasteboard.general.hasStrings
+    /// Saves anything copied while the keyboard is on screen. iOS only runs keyboards while they're
+    /// visible, so this polls the clipboard's change counter (which never shows a paste prompt).
+    private func startClipboardWatcher() {
+        clipboardTimer?.invalidate()
+        guard settings.clipboard, hasFullAccess else { return }
+        checkClipboard()
+        clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.checkClipboard()
+        }
     }
 
-    private func rememberPasteboard() {
-        UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.pasteboardCountKey)
+    private func checkClipboard() {
+        guard let item = ClipboardStore.captureIfChanged() else { return }
+        recentClip = (item, Date())
+        refreshClipChip()
+        (panel as? ClipboardPanel)?.reload(enabled: settings.clipboard, hasFullAccess: hasFullAccess)
     }
 
-    private func captureClipboard() {
-        guard hasNewClipboardContent(), let text = UIPasteboard.general.string else { return }
-        ClipboardStore.add(text)
-        rememberPasteboard()
-        strip.showsPasteChip = false
+    /// Like Gboard, the last thing you copied shows as a chip for a couple of minutes.
+    private func refreshClipChip() {
+        if let clip = recentClip, Date().timeIntervalSince(clip.date) < 120 {
+            strip.recentClipTitle = clip.item.isImage ? "Image" : String(clip.item.text.prefix(24))
+            strip.recentClipIsImage = clip.item.isImage
+        } else {
+            strip.recentClipTitle = nil
+            recentClip = nil
+        }
+        if mode == .keys { updateSuggestions() }
+    }
+
+    private func useClip(_ item: ClipboardItem) {
+        if item.isImage {
+            // Keyboards can only type text, so put the image back on the clipboard for the app to paste.
+            guard let image = ClipboardStore.image(for: item) else { return }
+            UIPasteboard.general.image = image
+            ClipboardStore.markCurrentPasteboardSeen()
+            flash("Image copied. Paste it in the app.")
+        } else {
+            insertFromPanel(item.text, emoji: false)
+        }
+        recentClip = nil
+        strip.recentClipTitle = nil
+        updateSuggestions()
     }
 
     private func pasteFromSystem() {
         guard hasFullAccess else { flash("Paste needs Full Access"); return }
         guard let text = UIPasteboard.general.string else { return }
         proxy.insertText(text)
-        if settings.clipboard { ClipboardStore.add(text) }
-        rememberPasteboard()
-        strip.showsPasteChip = false
+        if settings.clipboard { ClipboardStore.captureIfChanged() }
         updateSuggestions()
     }
 

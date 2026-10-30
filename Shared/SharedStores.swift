@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// A word the user added in the app, optionally with a shortcut ("omw" -> "On my way!").
 struct PersonalEntry: Codable, Identifiable, Hashable {
@@ -19,6 +19,10 @@ struct ClipboardItem: Codable, Identifiable, Hashable {
     var text: String
     var date = Date()
     var pinned = false
+    /// File name of a copied image in the clipboard image folder; `text` is empty for images.
+    var imageFile: String? = nil
+
+    var isImage: Bool { imageFile != nil }
 }
 
 enum SharedFile {
@@ -44,14 +48,22 @@ enum SharedFile {
 }
 
 enum ClipboardStore {
-    static let maxUnpinned = 30
-    /// Unpinned items older than this are dropped, like Gboard's 1-hour expiry.
-    static let expiry: TimeInterval = 60 * 60
+    static let maxUnpinned = 100
+    private static let imageFolder = "clipboard-images"
+    /// Last pasteboard change we saved, shared by the app and the keyboard so each copy is saved once.
+    private static let changeCountKey = "clipboardChangeCount"
+
+    /// How long unpinned items are kept; nil keeps them until the 100-item limit.
+    static var retention: TimeInterval? {
+        let hours = AppGroup.defaults.object(forKey: SettingKey.clipboardRetention) as? Int ?? 168
+        return hours == 0 ? nil : TimeInterval(hours) * 3600
+    }
 
     static func load() -> [ClipboardItem] {
         let items = SharedFile.load([ClipboardItem].self, from: SharedFile.clipboard) ?? []
+        guard let retention else { return items }
         let now = Date()
-        return items.filter { $0.pinned || now.timeIntervalSince($0.date) < expiry }
+        return items.filter { $0.pinned || now.timeIntervalSince($0.date) < retention }
     }
 
     static func save(_ items: [ClipboardItem]) {
@@ -62,6 +74,7 @@ enum ClipboardStore {
             return unpinnedCount <= maxUnpinned
         }
         SharedFile.save(trimmed, to: SharedFile.clipboard)
+        removeOrphanImages(keeping: Set(trimmed.compactMap(\.imageFile)))
     }
 
     static func add(_ text: String) {
@@ -69,8 +82,74 @@ enum ClipboardStore {
         guard !clean.isEmpty else { return }
         var items = load()
         let wasPinned = items.first(where: { $0.text == text })?.pinned ?? false
-        items.removeAll { $0.text == text }
+        items.removeAll { $0.text == text && !$0.isImage }
         items.insert(ClipboardItem(text: text, pinned: wasPinned), at: 0)
         save(items)
+    }
+
+    static func add(image: UIImage) {
+        let scaled = image.downscaled(maxSide: 1200)
+        guard let data = scaled.jpegData(compressionQuality: 0.82) else { return }
+        let name = UUID().uuidString + ".jpg"
+        try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
+        guard (try? data.write(to: imagesURL.appendingPathComponent(name))) != nil else { return }
+        var items = load()
+        items.insert(ClipboardItem(text: "", imageFile: name), at: 0)
+        save(items)
+    }
+
+    static func image(for item: ClipboardItem) -> UIImage? {
+        guard let file = item.imageFile else { return nil }
+        return UIImage(contentsOfFile: imagesURL.appendingPathComponent(file).path)
+    }
+
+    /// Saves whatever is on the system clipboard if it changed since the last save.
+    /// Returns the new item, or nil if nothing new. Checking `changeCount` and `has…`
+    /// never triggers the iOS paste prompt; only reading the content can.
+    @discardableResult
+    static func captureIfChanged(_ pasteboard: UIPasteboard = .general) -> ClipboardItem? {
+        let count = pasteboard.changeCount
+        guard count != AppGroup.defaults.integer(forKey: changeCountKey) else { return nil }
+        var saved: ClipboardItem?
+        if pasteboard.hasStrings || pasteboard.hasURLs {
+            // Can come back nil if iOS refused the read (app not in the foreground, paste denied).
+            guard let text = pasteboard.string ?? pasteboard.url?.absoluteString else { return nil }
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                add(text)
+                saved = load().first
+            }
+        } else if pasteboard.hasImages {
+            guard let image = pasteboard.image else { return nil }
+            add(image: image)
+            saved = load().first
+        }
+        // Only mark this copy as handled once it was actually read, so a refused read is retried.
+        AppGroup.defaults.set(count, forKey: changeCountKey)
+        return saved
+    }
+
+    /// Call after Flux itself writes to the clipboard so that write isn't saved again.
+    static func markCurrentPasteboardSeen(_ pasteboard: UIPasteboard = .general) {
+        AppGroup.defaults.set(pasteboard.changeCount, forKey: changeCountKey)
+    }
+
+    private static var imagesURL: URL { AppGroup.containerURL.appendingPathComponent(imageFolder) }
+
+    private static func removeOrphanImages(keeping files: Set<String>) {
+        let fm = FileManager.default
+        guard let existing = try? fm.contentsOfDirectory(atPath: imagesURL.path) else { return }
+        for name in existing where !files.contains(name) {
+            try? fm.removeItem(at: imagesURL.appendingPathComponent(name))
+        }
+    }
+}
+
+extension UIImage {
+    func downscaled(maxSide: CGFloat) -> UIImage {
+        let longest = max(size.width, size.height)
+        guard longest > maxSide else { return self }
+        let scale = maxSide / longest
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        return UIGraphicsImageRenderer(size: target).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
     }
 }

@@ -351,7 +351,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 // MARK: - Clipboard
 
 final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
-    var onPaste: ((String) -> Void)?
+    var onPaste: ((ClipboardItem) -> Void)?
     var onBack: (() -> Void)?
     private var items: [ClipboardItem] = []
     private var collection: UICollectionView!
@@ -417,14 +417,20 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
 
     func reload(enabled: Bool, hasFullAccess: Bool) {
         items = enabled && hasFullAccess ? ClipboardStore.load() : []
-        items.sort { ($0.pinned ? 1 : 0, $0.date) > ($1.pinned ? 1 : 0, $1.date) }
+        items.sort { ($0.pinned ? 1 : 0, $0.date.timeIntervalSince1970) > ($1.pinned ? 1 : 0, $1.date.timeIntervalSince1970) }
         collection.reloadData()
         if !hasFullAccess {
             empty.text = "Turn on Allow Full Access in Settings › Keyboards to use the clipboard."
         } else if !enabled {
             empty.text = "Turn on the clipboard to save text and images you copy."
         } else {
-            empty.text = "Copied text will appear here. Unpinned items are removed after 1 hour."
+            let keep: String
+            if let r = ClipboardStore.retention {
+                keep = r >= 86400 ? "\(Int(r / 86400)) days" : "\(Int(r / 3600)) hours"
+            } else {
+                keep = "until you delete them"
+            }
+            empty.text = "Anything you copy is saved here. Unpinned items are kept for \(keep)."
         }
         empty.isHidden = !items.isEmpty
     }
@@ -446,7 +452,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        onPaste?(items[indexPath.item].text)
+        onPaste?(items[indexPath.item])
     }
 
     private func mutate(_ id: UUID, _ change: (inout ClipboardItem) -> Void) {
@@ -464,20 +470,30 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
     final class ClipCell: UICollectionViewCell {
         private let label = UILabel()
         private let pin = UIImageView(image: UIImage(systemName: "pin.fill"))
+        private let thumbnail = UIImageView()
         private let more = UIButton(type: .system)
         override init(frame: CGRect) {
             super.init(frame: frame)
-            contentView.layer.cornerRadius = 10
+            contentView.layer.cornerRadius = 12
+            contentView.layer.cornerCurve = .continuous
             label.numberOfLines = 2
             label.font = .systemFont(ofSize: 14)
             more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13)), for: .normal)
             more.showsMenuAsPrimaryAction = true
             pin.contentMode = .scaleAspectFit
-            [label, pin, more].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; contentView.addSubview($0) }
+            thumbnail.contentMode = .scaleAspectFill
+            thumbnail.clipsToBounds = true
+            thumbnail.layer.cornerRadius = 6
+            thumbnail.layer.cornerCurve = .continuous
+            [label, thumbnail, pin, more].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; contentView.addSubview($0) }
             NSLayoutConstraint.activate([
                 label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
                 label.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -2),
                 label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+                thumbnail.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+                thumbnail.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -2),
+                thumbnail.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+                thumbnail.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
                 more.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
                 more.topAnchor.constraint(equalTo: contentView.topAnchor),
                 more.widthAnchor.constraint(equalToConstant: 32), more.heightAnchor.constraint(equalToConstant: 32),
@@ -489,6 +505,9 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
         required init?(coder: NSCoder) { fatalError() }
         func configure(_ item: ClipboardItem, theme: KeyboardTheme, menu: UIMenu) {
             label.text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            thumbnail.image = item.isImage ? ClipboardStore.image(for: item) : nil
+            thumbnail.isHidden = !item.isImage
+            label.isHidden = item.isImage
             label.textColor = theme.keyText
             contentView.backgroundColor = theme.key
             pin.isHidden = !item.pinned

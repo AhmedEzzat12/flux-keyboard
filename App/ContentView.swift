@@ -69,9 +69,22 @@ struct ContentView: View {
             default: path = NavigationPath([Route.preferences])
             }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { status.refresh() }
+        .task {
+            // Wait until the app is frontmost; iOS refuses clipboard reads before that.
+            try? await Task.sleep(for: .milliseconds(600))
+            captureClipboard()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                status.refresh()
+                captureClipboard()
+            }
+        }
+    }
+
+    /// Catch anything copied while the keyboard wasn't on screen.
+    private func captureClipboard() {
+        if AppGroup.defaults.bool(forKey: SettingKey.clipboard) { ClipboardStore.captureIfChanged() }
     }
 
     /// Settings-style row with a colored rounded-square icon.

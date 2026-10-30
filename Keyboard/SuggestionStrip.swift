@@ -53,7 +53,9 @@ final class SuggestionStrip: UIView {
     private let dismissButton = UIButton(type: .system)
     private var theme: KeyboardTheme
     private var current: [StripSuggestion] = []
-    var showsPasteChip = false
+    /// The last copied item, offered as a one-tap paste chip.
+    var recentClipTitle: String?
+    var recentClipIsImage = false
     var showsFullAccessChip = false
     private(set) var lastConfirmWord: String?
     var menuExpanded = false { didSet { updateMenuIcon() } }
@@ -119,13 +121,18 @@ final class SuggestionStrip: UIView {
                 content.addArrangedSubview(UIView())
                 for action in [ToolbarAction.emoji, .textEdit, .themes] { content.addArrangedSubview(toolButton(action)) }
             } else {
-                if showsPasteChip {
-                    content.addArrangedSubview(chip("Paste", symbol: "doc.on.clipboard") { [weak self] in
+                if let clip = recentClipTitle {
+                    content.distribution = .fill
+                    content.spacing = 14
+                    let c = chip(clip, symbol: recentClipIsImage ? "photo" : "doc.on.clipboard") { [weak self] in
                         self?.onPasteChip?()
-                    })
-                }
-                for action in ToolbarAction.allCases where !(showsPasteChip && action == .clipboard) {
-                    content.addArrangedSubview(toolButton(action))
+                    }
+                    c.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
+                    content.addArrangedSubview(c)
+                    content.addArrangedSubview(UIView())
+                    for action in [ToolbarAction.emoji, .clipboard, .themes] { content.addArrangedSubview(toolButton(action)) }
+                } else {
+                    for action in ToolbarAction.allCases { content.addArrangedSubview(toolButton(action)) }
                 }
             }
         case .suggestions(let items):

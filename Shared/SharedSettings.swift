@@ -53,6 +53,8 @@ enum SettingKey {
     static let arabicDigits = "arabicDigits"
     /// Written by the keyboard so the app can show whether Full Access is on.
     static let fullAccessSeen = "fullAccessSeen"
+    /// Hours to keep unpinned clipboard items; 0 means keep until the item limit.
+    static let clipboardRetention = "clipboardRetention"
 }
 
 enum KeyboardLanguage: String, CaseIterable, Identifiable {
@@ -153,6 +155,7 @@ struct KeyboardSettings {
         SettingKey.blockOffensive: true,
         SettingKey.languages: "en,ar",
         SettingKey.arabicDigits: true,
+        SettingKey.clipboardRetention: 168,
     ]
 
     static func registerDefaults() {

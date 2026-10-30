@@ -22,6 +22,7 @@
 		70E2BD0AD90EF59BE13F10E3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5F7BD9AB769F923C338443 /* ContentView.swift */; };
 		7461A360269112BC7F684762 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A73263683E0BA8296E9948 /* KeyboardViewController.swift */; };
 		7CD60F81215BEDA0A228E313 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 58611C13CD661599413DB517 /* Assets.xcassets */; };
+		86BBB03B61E3148D309DBDA0 /* ClipboardIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E56A1FC0750671A1110FEE /* ClipboardIntent.swift */; };
 		8FF3880A9409F64BD444712B /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23765392CC6FC47F92AD1FC /* Theme.swift */; };
 		990CFBBF60B8F09F3C2E3B32 /* EmojiData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4EFB24E5DF507A6F299471 /* EmojiData.swift */; };
 		B2B9FDF659A71C0EE3D4ADFF /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E1ECCFF4510FB7B1F0077C2 /* KeyboardView.swift */; };
@@ -80,6 +81,7 @@
 		AD27CAC97B0819536CB22223 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		B2D594EDB9C47D618D954115 /* ArabicData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArabicData.swift; sourceTree = "<group>"; };
 		C1099D1D9642DD56CBB89C96 /* FluxKeyboardExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FluxKeyboardExtension.entitlements; sourceTree = "<group>"; };
+		C2E56A1FC0750671A1110FEE /* ClipboardIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardIntent.swift; sourceTree = "<group>"; };
 		C42B417F6CE92E24401928BD /* SuggestionStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionStrip.swift; sourceTree = "<group>"; };
 		D42665E8F5A4C8B1545E182E /* Bigrams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bigrams.swift; sourceTree = "<group>"; };
 		DD0BAE2432C4DD0C55EC8630 /* FluxKeyboardApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FluxKeyboardApp.swift; sourceTree = "<group>"; };
@@ -91,6 +93,7 @@
 			isa = PBXGroup;
 			children = (
 				58611C13CD661599413DB517 /* Assets.xcassets */,
+				C2E56A1FC0750671A1110FEE /* ClipboardIntent.swift */,
 				6D5F7BD9AB769F923C338443 /* ContentView.swift */,
 				0722727CAF4292B20FAF53C4 /* DictionaryViews.swift */,
 				248718BE7E27406B1F4BA57C /* FluxKeyboard.entitlements */,
@@ -275,6 +278,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				86BBB03B61E3148D309DBDA0 /* ClipboardIntent.swift in Sources */,
 				70E2BD0AD90EF59BE13F10E3 /* ContentView.swift in Sources */,
 				6ADC2228123EA65C9D7AF277 /* DictionaryViews.swift in Sources */,
 				2E1724A65268A9F6454B8386 /* FluxKeyboardApp.swift in Sources */,
@@ -343,7 +347,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -443,7 +447,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
