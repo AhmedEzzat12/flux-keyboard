@@ -28,6 +28,8 @@ struct ClipboardItem: Codable, Identifiable, Hashable {
 enum SharedFile {
     static let personal = "personal-dictionary.json"
     static let learned = "learned-words.json"
+    /// Learned words for every language (English, then Arabic).
+    static let learnedFiles = [learned, "learned-words-ar.json"]
     static let clipboard = "clipboard-history.json"
 
     static func url(_ name: String) -> URL { AppGroup.containerURL.appendingPathComponent(name) }

@@ -24,7 +24,7 @@ struct AutoFillView: View {
                     Button {
                         picking = true
                     } label: {
-                        Label("Fill from a Contact", systemImage: "person.crop.circle.badge.plus")
+                        Label("Fill from a Contact", systemImage: "person.crop.circle")
                     }
                 }
 
@@ -62,11 +62,10 @@ struct AutoFillView: View {
 
                 Section {
                     Label("Passwords stay in Apple’s Passwords app", systemImage: "key")
-                    Text("iOS always switches to its own keyboard in password fields, where your saved passwords appear.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 } header: {
                     Text("Passwords")
+                } footer: {
+                    Text("iOS always switches to its own keyboard in password fields, where your saved passwords appear.")
                 }
 
                 if !profile.isEmpty {
@@ -225,7 +224,11 @@ private struct CardsSection: View {
         } header: {
             Text("Cards")
         } footer: {
-            Text("Most card-number fields show Apple’s number pad instead of Flux: tap \(Image(systemName: "doc.on.doc")) to copy the number after Face ID (cleared in 60 seconds), then paste. Where Flux is showing, use **Cards** in its tools menu. Expiry and name fill directly. Numbers stay encrypted in this iPhone’s Keychain, aren’t backed up, and security codes are never saved.")
+            if cards.isEmpty {
+                Text("Numbers stay encrypted in this iPhone’s Keychain, open only with Face ID, and aren’t backed up. Security codes are never saved.")
+            } else {
+                Text("Most card-number fields show Apple’s number pad instead of Flux: tap \(Image(systemName: "doc.on.doc")) to copy the number after Face ID (cleared in 60 seconds), then paste. Where Flux is showing, use **Cards** in its tools menu. Expiry and name fill directly. Numbers stay encrypted in this iPhone’s Keychain, aren’t backed up, and security codes are never saved.")
+            }
         }
         .sheet(isPresented: $adding, onDismiss: { cards = CardStore.summaries() }) {
             AddCardSheet()

@@ -48,13 +48,16 @@ struct DictionaryView: View {
                 }
             }
         }
-        .searchable(text: $search)
+        .modifier(SearchWhenNeeded(enabled: hasWords, text: $search))
         .navigationTitle("Dictionary")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { adding = true } label: { Label("Add word", systemImage: "plus") }
             }
-            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            // Edit and search only appear once there's something to edit or search.
+            if hasWords {
+                ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            }
         }
         .sheet(isPresented: $adding) {
             EntryEditor(entry: PersonalEntry(word: "")) { new in
@@ -71,6 +74,8 @@ struct DictionaryView: View {
         .onAppear(perform: load)
         .refreshable { load() }
     }
+
+    private var hasWords: Bool { !entries.isEmpty || !learned.isEmpty }
 
     private var filteredEntries: [PersonalEntry] {
         search.isEmpty ? entries : entries.filter { $0.word.localizedCaseInsensitiveContains(search) || $0.shortcut.localizedCaseInsensitiveContains(search) }
@@ -169,6 +174,10 @@ struct ClipboardSettingsView: View {
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
+                } footer: {
+                    Text("Saves what's on the clipboard now. Dimmed when there's nothing to paste.")
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
                 }
 
                 Section {
@@ -320,5 +329,16 @@ struct ClipboardAutomationHelp: View {
                 .foregroundStyle(Color.accentColor)
             Text(text)
         }
+    }
+}
+
+
+/// A search field only when there's a list worth searching.
+private struct SearchWhenNeeded: ViewModifier {
+    let enabled: Bool
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if enabled { content.searchable(text: $text) } else { content }
     }
 }

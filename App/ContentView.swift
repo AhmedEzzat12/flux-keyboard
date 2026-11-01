@@ -106,9 +106,13 @@ struct ContentView: View {
             Label {
                 Text(title)
             } icon: {
+                // Wide symbols (Abc) scale down to sit inside the tile like Settings icons.
                 Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
+                    .resizable()
+                    .scaledToFit()
+                    .fontWeight(.semibold)
                     .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
                     .frame(width: 29, height: 29)
                     .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
@@ -294,7 +298,10 @@ struct LanguagesView: View {
                     Toggle(isOn: binding(for: lang)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(lang.name)
-                            Text(lang.englishName).font(.footnote).foregroundStyle(.secondary)
+                            // Only when the native name differs ("العربية" / Arabic, not "English" twice).
+                            if lang.englishName != lang.name {
+                                Text(lang.englishName).font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .disabled(enabled == [lang])
@@ -302,7 +309,7 @@ struct LanguagesView: View {
             } header: {
                 Text("Keyboard languages")
             } footer: {
-                Text("With more than one language, tap \(Image(systemName: "globe")) on the keyboard to switch.")
+                Text("With more than one language, the key next to \(Image(systemName: "face.smiling")) switches between them (it shows the other language, like “ع” or “EN”).")
             }
 
             if enabled.contains(.arabic) {
@@ -610,7 +617,11 @@ struct PrivacyView: View {
         .navigationTitle("Privacy")
         .confirmationDialog("Delete everything the keyboard has learned?", isPresented: $confirmClear,
                             titleVisibility: .visible) {
-            Button("Delete learned words", role: .destructive) { SharedFile.delete(SharedFile.learned) }
+            Button("Delete learned words", role: .destructive) {
+                SharedFile.learnedFiles.forEach(SharedFile.delete)
+                // The keyboard keeps its own copy without an App Group; this tells it to clear that too.
+                AppGroup.defaults.set(Date().timeIntervalSince1970, forKey: SettingKey.learnedResetAt)
+            }
         }
     }
 }
@@ -640,12 +651,17 @@ struct AboutView: View {
     }
 
     private let features = [
-        "Glide typing with gesture trail", "Autocorrect with undo", "Suggestions and next-word prediction",
-        "Learns your words, removable suggestions", "Personal dictionary with shortcuts",
+        "English and Arabic, with Arabic-Indic digits", "Glide typing with gesture trail", "Autocorrect with undo",
+        "Suggestions and next-word prediction", "Learns your words, removable suggestions",
+        "Personal dictionary with shortcuts",
+        "Write: describe it, get a draft (Apple Intelligence)", "Proofread and rewrite tones (Apple Intelligence)",
+        "AutoFill for your details", "Saved cards, unlocked with Face ID",
         "Emoji with search, skin tones and recents", "Emoticons (kaomoji)", "Emoji suggestions while typing",
-        "Clipboard with pinning", "Text editing tools", "One-handed mode and height control",
-        "Space bar cursor and swipe-to-delete", "Long-press accents and symbols", "Number row",
-        "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak", "Themes, including iOS native", "Incognito mode",
+        "Clipboard history with pinning and last-copied suggestion", "Text editing tools",
+        "One-handed mode and height control", "Space bar cursor and swipe-to-delete",
+        "Long-press accents and symbols", "Number row in three sizes",
+        "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak", "Themes, including iOS glass", "Animations you can turn off",
+        "Incognito mode",
     ]
 
     private let limits: [(String, String)] = [

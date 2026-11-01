@@ -58,6 +58,8 @@ enum SettingKey {
     static let numberRowSize = "numberRowSize"
     static let animations = "animations"
     static let autofill = "autofill"
+    /// When the user last asked to delete learned words; the keyboard clears its own copy when it sees a newer one.
+    static let learnedResetAt = "learnedResetAt"
 }
 
 enum NumberRowSize: String, CaseIterable, Identifiable {
