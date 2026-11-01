@@ -21,6 +21,7 @@ struct FluxKeyboardApp: App {
 final class SyncCoordinator {
     private var observer: NSObjectProtocol?
     private var pending: DispatchWorkItem?
+    private var poll: Timer?
 
     init() {
         guard !SettingsSync.appGroupWorks else { return }
@@ -31,6 +32,11 @@ final class SyncCoordinator {
                                                           object: nil, queue: .main) { [weak self] _ in
             self?.schedulePublish()
         }
+        // The keyboard can change settings while the app stays open (typing in "Try it"). Pick those up
+        // right away, so the screens show them and a later change here doesn't get overwritten by them.
+        // Only the pasteboard's change counter is read unless something changed.
+        poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in SettingsSync.pull() }
+        poll?.tolerance = 0.5
     }
 
     func appBecameActive() {
