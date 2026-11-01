@@ -75,6 +75,16 @@ final class KeyboardView: UIView {
         self.theme = theme
         self.settings = settings
         trail.strokeColor = theme.accent.withAlphaComponent(0.85).cgColor
+        // Same shape (shift, caps lock, return key label): update the existing keys instead of rebuilding them.
+        let flat = rows.flatMap { $0 }
+        if flat.count == cells.count,
+           zip(flat, cells).allSatisfy({ ($0.kind == .globe) == ($1.view.key.kind == .globe) }) {
+            for (key, cell) in zip(flat, cells) {
+                cell.view.configure(key: key, theme: theme, showBorders: settings.keyBorders)
+            }
+            setNeedsLayout()
+            return
+        }
         cells.forEach { $0.view.removeFromSuperview() }
         globeControl?.removeFromSuperview()
         globeControl = nil
@@ -131,6 +141,7 @@ final class KeyboardView: UIView {
 
     func update(theme: KeyboardTheme) {
         self.theme = theme
+        trail.strokeColor = theme.accent.withAlphaComponent(0.85).cgColor
         cells.forEach { $0.view.update(theme: theme) }
     }
 

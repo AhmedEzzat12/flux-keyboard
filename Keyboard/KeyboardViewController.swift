@@ -58,6 +58,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var writingCache: [WritingTask: ProofreadResult] = [:]
     private var recentClip: (item: ClipboardItem, date: Date)?
     private var clipChipDate: Date?
+    /// What the keys were last built from; rebuilding with the same inputs is skipped.
+    private var builtLayout: LayoutSignature?
+    private var suggestionsPending = false
+    /// Whether the current theme was resolved for a dark field; fields can ask for a dark keyboard on their own.
+    private var themeIsDark: Bool?
+
+    private struct LayoutSignature: Equatable {
+        var page: KeyboardPage
+        var shift: ShiftState
+        var language: KeyboardLanguage
+        var settings: KeyboardSettings
+        var dark: Bool
+        var keyboardType: Int
+        var returnKeyType: Int
+        var needsGlobe: Bool
+    }
 
     // MARK: Lifecycle
 
@@ -92,6 +108,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             Lexicon.shared.loadIfNeeded()
             Lexicon.arabic.loadIfNeeded()
             _ = EmojiData.keywordIndex
+            Lexicon.shared.warmUpChecker()
+            Lexicon.arabic.warmUpChecker()
         }
         requestSupplementaryLexicon { lex in
             Lexicon.shared.addSupplementary(lex)
@@ -118,12 +136,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 AppGroup.defaults.set(Date().timeIntervalSince1970, forKey: SettingKey.fullAccessSeen)
             }
             // Without an App Group, share it (and anything not yet shared); a no-op when nothing differs.
-            SettingsSync.publish()
+            // Done after the keyboard is on screen: it can involve a slow pasteboard round trip.
+            DispatchQueue.main.async { SettingsSync.publish() }
         }
         strip.showsFullAccessChip = !hasFullAccess
         oneHanded = settings.oneHanded
         Motion.update(setting: settings.animations)
+        // Close whatever was open when the keyboard was last hidden (a panel, Write, emoji search).
+        tearDownPanels()
         mode = .keys
+        strip.menuExpanded = false
         page = initialPage()
         lastGlide = nil
         lastAutocorrect = nil
@@ -136,9 +158,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         startClipboardWatcher()
         applyTheme()
-        rebuild()
-        updateShiftForContext()
+        updateShiftForContext()     // Builds the keys if the shift state changed…
+        rebuild()                   // …otherwise this does (once).
         updateSuggestions()
+        view.setNeedsLayout()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -147,6 +170,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         Lexicon.arabic.save()
         clipboardTimer?.invalidate()
         clipboardTimer = nil
+        proofreadJob?.cancel()
+        composeJob?.cancel()
         keyboardView.cancelAllTouches()
     }
 
@@ -159,12 +184,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     override func textWillChange(_ textInput: UITextInput?) {}
 
     override func textDidChange(_ textInput: UITextInput?) {
-        // The field, cursor or keyboard type may have changed.
+        // The field, cursor or keyboard type may have changed. Rebuilding is skipped when the keys would be the same.
         let newPage = initialPage()
         if (newPage == .numberPad || newPage == .phonePad) != (page == .numberPad || page == .phonePad) { page = newPage }
+        if isDark != themeIsDark { applyTheme() }
         if mode == .keys { rebuild() }
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     override func viewDidLayoutSubviews() {
@@ -244,6 +270,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func applyTheme() {
         theme = resolveTheme()
+        themeIsDark = isDark
         // Native: keep the system glass backdrop, tinted so busy content behind doesn't show through.
         // The iOS glass theme draws no background: the system keyboard glass shows through.
         root.backgroundColor = theme.isNative ? .clear : theme.background
@@ -265,11 +292,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func rebuild() {
-        let ctx = LayoutContext(page: page, shift: language == .arabic ? .off : shift, layout: settings.layout,
+        let effectiveShift: ShiftState = language == .arabic ? .off : shift
+        let keyboardType = textDocumentProxy.keyboardType ?? .default
+        let returnKeyType = textDocumentProxy.returnKeyType ?? .default
+        let globe = needsInputModeSwitchKey
+        let signature = LayoutSignature(page: page, shift: effectiveShift, language: language, settings: settings,
+                                        dark: isDark, keyboardType: keyboardType.rawValue,
+                                        returnKeyType: returnKeyType.rawValue, needsGlobe: globe)
+        guard signature != builtLayout else { return }
+        builtLayout = signature
+        let ctx = LayoutContext(page: page, shift: effectiveShift, layout: settings.layout,
                                 language: language, settings: settings, theme: theme,
-                                keyboardType: textDocumentProxy.keyboardType ?? .default,
-                                returnKeyType: textDocumentProxy.returnKeyType ?? .default,
-                                needsGlobe: needsInputModeSwitchKey)
+                                keyboardType: keyboardType, returnKeyType: returnKeyType, needsGlobe: globe)
         let rows = LayoutBuilder.build(ctx)
         let compactFirst = page == .letters && settings.numberRow && rows.count > 4
         keyboardView.setRows(rows, page: page, theme: theme, settings: settings,
@@ -380,7 +414,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .deleteWord: deleteWord()
         case .deleteWords(let n):
             deletePreviewActive = false
-            for _ in 0..<n { deleteWord() }
+            deleteWords(n)
         case .deletePreview(let n): showDeletePreview(n)
         case .space: space()
         case .returnKey: returnKey()
@@ -410,7 +444,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .cursorEnded:
             lastGlide = nil
             lastAutocorrect = nil
-            updateSuggestions()
+            setNeedsSuggestions()
             updateShiftForContext()
         case .glideBegan: break
         case .glide(let points): commitGlide(points)
@@ -473,7 +507,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         // Typing a symbol then space returns to letters on iOS; mimic after apostrophe like the system keyboard.
         if page == .symbols && text == "'" { page = .letters; rebuild() }
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     /// Applies autocorrect (if any) to the word before the cursor and then inserts the separator.
@@ -529,7 +563,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         autoSpaceAfterPick = false
         if shift == .on { shift = .off; rebuild() }
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     private func returnKey() {
@@ -543,7 +577,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         lastGlide = nil
         autoSpaceAfterPick = false
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     private func deleteBackward() {
@@ -580,7 +614,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         autoSpaceAfterPick = false
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     private func deleteWord() {
@@ -598,11 +632,28 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             refreshEmojiSearch()
             return
         }
-        deleteCharacters(wordDeleteLength(in: before))
+        deleteWords(1)
+    }
+
+    /// Deletes `n` words back from the cursor in one go (delete-swipe), measuring them on a copy of the text.
+    private func deleteWords(_ n: Int) {
+        if mode == .composePrompt || mode == .emojiSearch {
+            for _ in 0..<n { deleteWord() }
+            return
+        }
+        var text = before
+        var total = 0
+        for _ in 0..<n {
+            let len = wordDeleteLength(in: text)
+            guard len > 0 else { break }
+            total += len
+            text = String(text.dropLast(len))
+        }
+        deleteCharacters(total)
         lastAutocorrect = nil
         lastGlide = nil
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     private func showDeletePreview(_ n: Int) {
@@ -681,7 +732,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Suggestions
 
+    /// Updates the suggestion bar once the current events are handled, so a burst of key presses
+    /// (or a key press followed by the host's textDidChange) computes suggestions once.
+    private func setNeedsSuggestions() {
+        guard !suggestionsPending else { return }
+        suggestionsPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.suggestionsPending else { return }
+            self.updateSuggestions()
+        }
+    }
+
     private func updateSuggestions() {
+        suggestionsPending = false
         guard mode == .keys || mode == .menu else { return }
         if deletePreviewActive { return }
         if mode == .menu { strip.show(.message("Tools")); return }
@@ -756,7 +819,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             } else if let expansion = lexicon.shortcut(for: word) {
                 left = StripSuggestion(text: word, isVerbatim: true)
                 middle = StripSuggestion(text: expansion, isPrimary: true)
-            } else if lexicon.isKnown(word) {
+            } else if set.isKnown {
                 middle = StripSuggestion(text: word, isPrimary: true)
                 left = StripSuggestion(text: others.isEmpty ? "" : others.removeFirst())
             } else {
@@ -837,7 +900,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if learningAllowed { lexicon.learn(s.text, previous: previous, weight: s.isVerbatim ? 2 : 1) }
         if shift == .on { shift = .off; rebuild() }
         updateShiftForContext()
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     // MARK: Glide
@@ -866,7 +929,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         autoSpaceAfterPick = false
         if learningAllowed { lexicon.learn(word, previous: previous) }
         if shift == .on { shift = .off; rebuild() }
-        updateSuggestions()
+        setNeedsSuggestions()
     }
 
     // MARK: Strip wiring
@@ -917,16 +980,21 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Modes / panels
 
-    private func setMode(_ newMode: Mode) {
-        let previousMode = mode
+    /// Removes any panel or bar shown over or instead of the keys.
+    private func tearDownPanels(keepingJobFor newMode: Mode? = nil) {
         if newMode != .proofread { proofreadJob?.cancel() }
+        if newMode != .compose { composeJob?.cancel() }
         panel?.removeFromSuperview()
         panel = nil
         searchBar?.removeFromSuperview()
         searchBar = nil
         composeBar?.removeFromSuperview()
         composeBar = nil
-        if newMode != .compose { composeJob?.cancel() }
+    }
+
+    private func setMode(_ newMode: Mode) {
+        let previousMode = mode
+        tearDownPanels(keepingJobFor: newMode)
         mode = newMode
         strip.menuExpanded = newMode == .menu
 
@@ -1331,6 +1399,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.checkClipboard()
         }
+        clipboardTimer?.tolerance = 0.3
     }
 
     private static let noticedAtKey = "clipNoticedAt"
@@ -1359,7 +1428,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if let text = board.string ?? board.url?.absoluteString {
                 recentClip = (ClipboardItem(text: text), Date())
                 strip.clipChip = .preview(text, isImage: false)
-            } else if board.hasImages, let saved = ClipboardStore.load().first(where: \.isImage) {
+            } else if board.hasImages, settings.clipboard, let saved = ClipboardStore.load().first, saved.isImage {
                 recentClip = (saved, Date())
                 strip.clipChip = .preview("", isImage: true)
             } else {
@@ -1458,7 +1527,7 @@ final class EmojiSearchBar: UIView {
         addSubview(pill)
 
         scroll.showsHorizontalScrollIndicator = false
-        scroll.hideEdgeEffects()
+        scroll.prepareForKeyboard()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         results.spacing = 2
         results.translatesAutoresizingMaskIntoConstraints = false

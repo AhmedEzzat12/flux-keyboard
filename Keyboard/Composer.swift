@@ -137,7 +137,7 @@ final class ComposeBar: UIView {
 
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
-        scroll.hideEdgeEffects()
+        scroll.prepareForKeyboard()
         let chips = UIStackView()
         chips.spacing = 6
         chips.alignment = .center
@@ -258,7 +258,7 @@ final class ComposePanel: UIView {
         textView.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
         textView.font = .systemFont(ofSize: 16)
         textView.textColor = theme.keyText
-        textView.hideEdgeEffects()
+        textView.prepareForKeyboard()
 
         statusLabel.font = .systemFont(ofSize: 15)
         statusLabel.textColor = theme.stripText.withAlphaComponent(0.7)

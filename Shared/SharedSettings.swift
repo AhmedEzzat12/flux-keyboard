@@ -104,7 +104,7 @@ enum HapticStrength: Int, CaseIterable, Identifiable {
 }
 
 /// Snapshot of all settings. The keyboard reads one of these each time it appears.
-struct KeyboardSettings {
+struct KeyboardSettings: Equatable {
     var themeID: String
     var keyBorders: Bool
     var numberRow: Bool

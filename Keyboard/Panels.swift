@@ -116,7 +116,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         collection.register(HeaderView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
                             withReuseIdentifier: "header")
         collection.showsVerticalScrollIndicator = false
-        collection.hideEdgeEffects()
+        collection.prepareForKeyboard()
         collection.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:))))
 
         // Bottom bar: ABC, categories, delete
@@ -397,7 +397,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
         collection.dataSource = self
         collection.delegate = self
         collection.register(ClipCell.self, forCellWithReuseIdentifier: "clip")
-        collection.hideEdgeEffects()
+        collection.prepareForKeyboard()
 
         empty.numberOfLines = 0
         empty.textAlignment = .center
@@ -735,7 +735,7 @@ final class MenuPanel: UIView {
         let scroll = UIScrollView()
         scroll.showsVerticalScrollIndicator = false
         scroll.alwaysBounceVertical = false
-        scroll.hideEdgeEffects()
+        scroll.prepareForKeyboard()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(grid)
         addSubview(scroll)
@@ -781,7 +781,7 @@ final class ThemePanel: UIView {
 
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
-        scroll.hideEdgeEffects()
+        scroll.prepareForKeyboard()
         let row = UIStackView()
         row.spacing = 10
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -902,7 +902,7 @@ final class ProofreadPanel: UIView {
 
         let taskScroll = UIScrollView()
         taskScroll.showsHorizontalScrollIndicator = false
-        taskScroll.hideEdgeEffects()
+        taskScroll.prepareForKeyboard()
         taskBar.spacing = 6
         taskBar.alignment = .center
         taskBar.translatesAutoresizingMaskIntoConstraints = false

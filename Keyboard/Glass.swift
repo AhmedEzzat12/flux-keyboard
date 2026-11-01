@@ -32,8 +32,12 @@ enum Glass {
 }
 
 extension UIScrollView {
-    /// iOS 26 blurs content near scroll view edges; inside a keyboard that just smears the controls.
-    func hideEdgeEffects() {
+    /// Scroll views inside the keyboard:
+    /// - Buttons react to a touch at once. By default a scroll view holds touches back for 150 ms to see
+    ///   if they scroll, and a quick tap in that window can be dropped. Dragging still scrolls.
+    /// - iOS 26 blurs content near scroll view edges; inside a keyboard that just smears the controls.
+    func prepareForKeyboard() {
+        delaysContentTouches = false
         if #available(iOS 26.0, *) {
             for effect in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { effect.isHidden = true }
         }

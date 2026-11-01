@@ -2,14 +2,14 @@ import UIKit
 
 /// One drawn key. Touches are handled by `KeyboardView`, never by the key itself.
 final class KeyView: UIView {
-    let key: Key
+    private(set) var key: Key
     private let cap = UIView()
     private let label = UILabel()
     private let hintLabel = UILabel()
     private let captionLabel = UILabel()
     private let iconView = UIImageView()
     private var theme: KeyboardTheme
-    private let showBorders: Bool
+    private var showBorders: Bool
 
     var isHighlighted = false {
         didSet {
@@ -80,6 +80,18 @@ final class KeyView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Reuses this view for another key in the same spot (e.g. shift changing the letters).
+    func configure(key: Key, theme: KeyboardTheme, showBorders: Bool) {
+        self.key = key
+        self.theme = theme
+        self.showBorders = showBorders
+        isHighlighted = false
+        configureContent()
+        applyColors()
+        accessibilityLabel = accessibilityText
+        setNeedsLayout()
+    }
+
     private var accessibilityText: String {
         switch key.kind {
         case .character(let c), .text(let c): return c
@@ -106,6 +118,8 @@ final class KeyView: UIView {
             iconView.image = UIImage(systemName: symbol, withConfiguration: config)
             label.isHidden = true
         } else {
+            iconView.image = nil
+            label.isHidden = false
             let text: String
             switch key.kind {
             case .character(let c): text = key.label ?? c
