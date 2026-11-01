@@ -141,6 +141,7 @@ struct ClipboardSettingsView: View {
     @AppStorage(SettingKey.clipboardRetention, store: AppGroup.defaults) private var retention = 168
     @State private var items: [ClipboardItem] = []
     @State private var showAutomationHelp = false
+    @State private var confirmDelete = false
 
     var body: some View {
         List {
@@ -246,17 +247,35 @@ struct ClipboardSettingsView: View {
                 }
                 if !items.isEmpty {
                     Section {
-                        Button("Clear unpinned", role: .destructive) { update { $0.removeAll { !$0.pinned } } }
+                        Button("Delete All…", role: .destructive) { confirmDelete = true }
+                    } footer: {
+                        Text("Also clears the keyboard's clipboard the next time it opens.")
                     }
                 }
             }
         }
         .navigationTitle("Clipboard")
-        .onAppear { items = ClipboardStore.load() }
+        .confirmationDialog("Delete clipboard items?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            if items.contains(where: \.pinned) {
+                Button("Delete Unpinned", role: .destructive) { deleteAll(keepPinned: true) }
+                Button("Delete All, Including Pinned", role: .destructive) { deleteAll(keepPinned: false) }
+            } else {
+                Button("Delete All", role: .destructive) { deleteAll(keepPinned: false) }
+            }
+        }
+        .onAppear {
+            ClipboardStore.applyRemoteDeleteIfNeeded()
+            items = ClipboardStore.load()
+        }
         .refreshable { items = ClipboardStore.load() }
         .sheet(isPresented: $showAutomationHelp) {
             NavigationStack { ClipboardAutomationHelp() }
         }
+    }
+
+    private func deleteAll(keepPinned: Bool) {
+        ClipboardStore.deleteAllEverywhere(keepPinned: keepPinned)
+        items = ClipboardStore.load()
     }
 
     private func update(_ change: (inout [ClipboardItem]) -> Void) {

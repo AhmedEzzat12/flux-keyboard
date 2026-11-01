@@ -31,6 +31,20 @@ enum Glass {
     }
 }
 
+/// Scroll view for rows of buttons inside the keyboard. Buttons react on touch down (`delaysContentTouches`
+/// is off), and a drag that starts on a button still scrolls: UIScrollView refuses to take touches back
+/// from controls by default.
+final class PanelScrollView: UIScrollView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        prepareForKeyboard()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+}
+
 extension UIScrollView {
     /// Scroll views inside the keyboard:
     /// - Buttons react to a touch at once. By default a scroll view holds touches back for 150 ms to see

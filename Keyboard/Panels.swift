@@ -44,6 +44,8 @@ final class PanelHeader: UIView {
 
 final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
     var onEmoji: ((String) -> Void)?
+    /// Haptic/click when a finger lands on an emoji, like a key press.
+    var onTouchFeedback: (() -> Void)?
     var onDelete: (() -> Void)?
     var onABC: (() -> Void)?
     var onSearch: (() -> Void)?
@@ -246,6 +248,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         return v
     }
 
+    func collectionView(_ collectionView: UICollectionView, didHighlightItemAt indexPath: IndexPath) {
+        onTouchFeedback?()
+    }
+
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         let text = sections[indexPath.section].items[indexPath.item]
         dismissTones()
@@ -286,6 +292,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             let b = UIButton(type: .system)
             b.setTitle(v, for: .normal)
             b.titleLabel?.font = .systemFont(ofSize: 30)
+            b.addAction(UIAction { [weak self] _ in self?.onTouchFeedback?() }, for: .touchDown)
             b.addAction(UIAction { [weak self] _ in
                 var tones = UserDefaults.standard.dictionary(forKey: Self.toneKey) as? [String: String] ?? [:]
                 tones[base] = v
@@ -371,6 +378,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
     var onPaste: ((ClipboardItem) -> Void)?
     var onBack: (() -> Void)?
     private var items: [ClipboardItem] = []
+    private var deleteAllButton: UIButton!
     private var collection: UICollectionView!
     private let empty = UILabel()
     private let theme: KeyboardTheme
@@ -388,6 +396,8 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
             if toggle?.isOn == false { ClipboardStore.save(ClipboardStore.load().filter(\.pinned)) }
             self?.reload(enabled: toggle?.isOn ?? false, hasFullAccess: hasFullAccess)
         }, for: .valueChanged)
+        deleteAllButton = makeDeleteAllButton(theme: theme)
+        header.accessoryContainer.addArrangedSubview(deleteAllButton)
         header.accessoryContainer.addArrangedSubview(retentionButton(theme: theme))
         header.accessoryContainer.addArrangedSubview(toggle)
 
@@ -434,6 +444,29 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Trash button with "Delete unpinned" and "Delete all" (pinned too). The menu itself is the confirmation step.
+    private func makeDeleteAllButton(theme: KeyboardTheme) -> UIButton {
+        var config = Glass.button()
+        config.image = Glass.symbol("trash", size: 13, weight: .semibold)
+        config.buttonSize = .small
+        config.baseForegroundColor = theme.stripText
+        let button = UIButton(configuration: config)
+        button.accessibilityLabel = "Delete clipboard items"
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(title: "Delete clipboard items", children: [
+            UIAction(title: "Delete Unpinned", image: UIImage(systemName: "trash")) { [weak self] _ in
+                ClipboardStore.deleteAllEverywhere(keepPinned: true)
+                self?.reload(enabled: true, hasFullAccess: true)
+            },
+            UIAction(title: "Delete All, Including Pinned", image: UIImage(systemName: "trash.fill"),
+                     attributes: .destructive) { [weak self] _ in
+                ClipboardStore.deleteAllEverywhere(keepPinned: false)
+                self?.reload(enabled: true, hasFullAccess: true)
+            },
+        ])
+        return button
+    }
+
     /// "Keep: 7 days" pull-down; unpinned items older than this are removed.
     private func retentionButton(theme: KeyboardTheme) -> UIButton {
         let options: [(String, Int)] = [("1 hour", 1), ("1 day", 24), ("7 days", 168), ("30 days", 720), ("Forever", 0)]
@@ -475,6 +508,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
             empty.text = "Anything you copy is saved here. Unpinned items are kept for \(keep)."
         }
         empty.isHidden = !items.isEmpty
+        deleteAllButton.isHidden = items.isEmpty
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
@@ -648,7 +682,7 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case write, proofread, rewrite, cards, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
+    case write, proofread, rewrite, cards, emoji, clipboard, textEdit, oneHanded, language, numberRow, glide, autocorrect, incognito, settings
 }
 
 /// Control Center-style grid of round glass buttons.
@@ -687,7 +721,6 @@ final class MenuPanel: UIView {
                 case .clipboard: return ("list.clipboard", "Clipboard", nil)
                 case .textEdit: return ("character.cursor.ibeam", "Editing", nil)
                 case .oneHanded: return ("hand.raised", "One-handed", settings.oneHanded != .off)
-                case .themes: return ("paintpalette", "Theme", nil)
                 case .language: return ("globe", language == .english ? "العربية" : "English", nil)
                 case .numberRow:
                     return ("textformat.123", settings.numberRow ? "Numbers \(settings.numberRowSize.shortTitle)" : "Numbers",
@@ -742,7 +775,7 @@ final class MenuPanel: UIView {
         grid.spacing = 8
         grid.translatesAutoresizingMaskIntoConstraints = false
         // Scrolls when the keyboard is short (no number row, landscape, smaller height setting).
-        let scroll = UIScrollView()
+        let scroll = PanelScrollView()
         scroll.showsVerticalScrollIndicator = false
         scroll.alwaysBounceVertical = false
         scroll.prepareForKeyboard()
@@ -769,135 +802,6 @@ final class MenuPanel: UIView {
 }
 
 // MARK: - Themes
-
-final class ThemePanel: UIView {
-    var onSelect: ((ThemeID) -> Void)?
-    var onBorders: ((Bool) -> Void)?
-    var onBack: (() -> Void)?
-
-    private let scroll = UIScrollView()
-    private weak var selectedSwatch: UIView?
-    private var revealedSelection = false
-
-    /// `rows`: 2 normally, 1 when the keyboard is short (landscape). Swatches shrink to fit `width`.
-    init(theme: KeyboardTheme, current: ThemeID, borders: Bool, dark: Bool, rows rowCount: Int = 2, width: CGFloat = 390) {
-        super.init(frame: .zero)
-        let header = PanelHeader(title: "Theme", theme: theme) { [weak self] in self?.onBack?() }
-        let bordersLabel = UILabel()
-        bordersLabel.text = "Key borders"
-        bordersLabel.font = .systemFont(ofSize: 13)
-        bordersLabel.textColor = theme.stripText
-        let toggle = UISwitch()
-        toggle.isOn = borders
-        toggle.onTintColor = theme.accent
-        toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.onBorders?(toggle?.isOn ?? true) }, for: .valueChanged)
-        header.accessoryContainer.addArrangedSubview(bordersLabel)
-        header.accessoryContainer.addArrangedSubview(toggle)
-
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.prepareForKeyboard()
-        // Themes in rows that scroll sideways together, so all of them (and the current one) are easy to find.
-        let ids = ThemeID.allCases
-        let perRow = Int((Double(ids.count) / Double(max(rowCount, 1))).rounded(.up))
-        let swatchWidth = min(88, ((width - 20 - CGFloat(perRow - 1) * 10) / CGFloat(perRow)).rounded(.down))
-        let grid = UIStackView()
-        grid.axis = .vertical
-        grid.alignment = .leading
-        grid.spacing = 8
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        for start in stride(from: 0, to: ids.count, by: perRow) {
-            let row = UIStackView()
-            row.spacing = 10
-            row.alignment = .top
-            for id in ids[start..<min(start + perRow, ids.count)] {
-                let t = KeyboardTheme.resolve(id, dark: dark)
-                let swatch = Swatch(id: id, theme: t, selected: id == current, accent: theme.accent,
-                                    labelColor: theme.stripText, width: swatchWidth) { [weak self] in self?.onSelect?(id) }
-                if id == current { selectedSwatch = swatch }
-                row.addArrangedSubview(swatch)
-            }
-            grid.addArrangedSubview(row)
-        }
-        scroll.addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 10),
-            grid.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -10),
-            grid.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
-            grid.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -8),
-            grid.heightAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor, constant: -16),
-        ])
-        let stack = UIStackView(arrangedSubviews: [header, scroll])
-        stack.axis = .vertical
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        // Bring the current theme into view the first time the panel is laid out.
-        guard !revealedSelection, scroll.bounds.width > 0, let swatch = selectedSwatch else { return }
-        revealedSelection = true
-        scroll.layoutIfNeeded()
-        scroll.scrollRectToVisible(swatch.convert(swatch.bounds, to: scroll).insetBy(dx: -10, dy: 0), animated: false)
-    }
-
-    final class Swatch: UIControl {
-        private let action: () -> Void
-        init(id: ThemeID, theme: KeyboardTheme, selected: Bool, accent: UIColor, labelColor: UIColor,
-             width: CGFloat = 88, action: @escaping () -> Void) {
-            self.action = action
-            super.init(frame: .zero)
-            let preview = UIView()
-            preview.backgroundColor = theme.background
-            preview.layer.cornerRadius = 14
-            preview.layer.cornerCurve = .continuous
-            preview.layer.borderWidth = selected ? 3 : 0.5
-            preview.layer.borderColor = selected ? accent.cgColor : UIColor.separator.cgColor
-            preview.isUserInteractionEnabled = false
-            // Three tiny key rows, scaled to the swatch width.
-            let keyW = (width - 16 - 3 * 4) / 4
-            for r in 0..<3 {
-                for c in 0..<(r == 2 ? 3 : 4) {
-                    let x = 8 + CGFloat(c) * (keyW + 4) + (r == 2 ? (keyW + 4) / 2 : 0)
-                    let k = UIView(frame: CGRect(x: x, y: 10 + CGFloat(r) * 18, width: keyW, height: 13))
-                    k.backgroundColor = r == 2 && c == 2 ? theme.accent : theme.key
-                    k.layer.cornerRadius = 3
-                    preview.addSubview(k)
-                }
-            }
-            let label = UILabel()
-            label.text = id.title
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = labelColor
-            label.textAlignment = .center
-            label.adjustsFontSizeToFitWidth = true
-            label.minimumScaleFactor = 0.8
-            let stack = UIStackView(arrangedSubviews: [preview, label])
-            stack.axis = .vertical
-            stack.spacing = 4
-            stack.isUserInteractionEnabled = false
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(stack)
-            setContentHuggingPriority(.required, for: .vertical)
-            NSLayoutConstraint.activate([
-                widthAnchor.constraint(equalToConstant: width),
-                preview.heightAnchor.constraint(equalToConstant: 72),
-                stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-                stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            ])
-            accessibilityLabel = id.title
-            accessibilityTraits = selected ? [.button, .selected] : .button
-            addAction(UIAction { [weak self] _ in self?.action() }, for: .touchUpInside)
-        }
-        required init?(coder: NSCoder) { fatalError() }
-    }
-}
 
 // MARK: - Proofread
 
@@ -943,7 +847,7 @@ final class ProofreadPanel: UIView {
         let backButton = UIButton(configuration: back, primaryAction: UIAction { [weak self] _ in self?.onBack?() })
         backButton.accessibilityLabel = "Back"
 
-        let taskScroll = UIScrollView()
+        let taskScroll = PanelScrollView()
         taskScroll.showsHorizontalScrollIndicator = false
         taskScroll.prepareForKeyboard()
         taskBar.spacing = 6

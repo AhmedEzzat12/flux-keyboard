@@ -141,6 +141,30 @@ enum ClipboardStore {
         return saved
     }
 
+    /// Removes saved items: everything, or everything except pinned items.
+    static func deleteAll(keepPinned: Bool) {
+        save(keepPinned ? load().filter(\.pinned) : [])
+    }
+
+    /// Applies a "delete all" made in the other side (app or keyboard keep separate copies without an App Group).
+    static func applyRemoteDeleteIfNeeded() {
+        let requested = AppGroup.defaults.double(forKey: SettingKey.clipboardResetAt)
+        let applied = UserDefaults.standard.double(forKey: "clipboardResetApplied")
+        guard requested > applied else { return }
+        deleteAll(keepPinned: AppGroup.defaults.bool(forKey: SettingKey.clipboardResetKeepsPinned))
+        UserDefaults.standard.set(requested, forKey: "clipboardResetApplied")
+    }
+
+    /// Deletes here and asks the other side to do the same.
+    static func deleteAllEverywhere(keepPinned: Bool) {
+        deleteAll(keepPinned: keepPinned)
+        let now = Date().timeIntervalSince1970
+        UserDefaults.standard.set(now, forKey: "clipboardResetApplied")
+        AppGroup.defaults.set(keepPinned, forKey: SettingKey.clipboardResetKeepsPinned)
+        AppGroup.defaults.set(now, forKey: SettingKey.clipboardResetAt)
+        SettingsSync.publish()
+    }
+
     /// Call after Flux itself writes to the clipboard so that write isn't saved again.
     static func markCurrentPasteboardSeen(_ pasteboard: UIPasteboard = .general) {
         AppGroup.defaults.set(pasteboard.changeCount, forKey: changeCountKey)

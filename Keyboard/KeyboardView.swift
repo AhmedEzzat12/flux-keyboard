@@ -470,22 +470,26 @@ final class KeyboardView: UIView {
         }
         let capFrame = view.convert(view.capFrame, to: container)
         guard capFrame.minY - container.bounds.minY > 20 else { return }
-        let preview = KeyPreviewView(text: text, keyFrame: capFrame, theme: theme, maxTop: container.bounds.minY)
-        container.addSubview(preview)
+        // Like iOS, the bubble appears the instant the key is touched (no fade-in) and is reused, not rebuilt.
+        let preview = previewPool.popLast() ?? KeyPreviewView()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        preview.configure(text: text, keyFrame: capFrame, theme: theme, maxTop: container.bounds.minY)
+        preview.isHidden = false
+        if preview.superview !== container { container.addSubview(preview) }
+        CATransaction.commit()
         track.preview = preview
-        if Motion.enabled {
-            preview.alpha = 0
-            preview.transform = CGAffineTransform(translationX: 0, y: 6).scaledBy(x: 0.9, y: 0.9)
-            UIView.animate(withDuration: 0.09, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-                preview.alpha = 1
-                preview.transform = .identity
-            }
-        }
     }
+
+    /// Spare key preview bubbles; one per finger is enough.
+    private var previewPool: [KeyPreviewView] = []
 
     private func showAlternates(_ track: TouchTrack) {
         guard let view = track.keyView, let container = delegate?.popupContainer else { return }
-        track.preview?.removeFromSuperview()
+        if let preview = track.preview as? KeyPreviewView {
+            preview.isHidden = true
+            previewPool.append(preview)
+        }
         track.preview = nil
         let capFrame = view.convert(view.capFrame, to: container)
         let alt = AlternatesView(options: track.key.longPressOptions, keyFrame: capFrame, theme: theme,
@@ -505,6 +509,11 @@ final class KeyboardView: UIView {
     }
 
     private func hidePopups(_ track: TouchTrack) {
+        if let preview = track.preview as? KeyPreviewView {
+            preview.isHidden = true
+            previewPool.append(preview)
+            track.preview = nil
+        }
         for popup in [track.preview, track.alternates].compactMap({ $0 }) {
             guard Motion.enabled else { popup.removeFromSuperview(); continue }
             UIView.animate(withDuration: 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {

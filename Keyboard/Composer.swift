@@ -135,7 +135,7 @@ final class ComposeBar: UIView {
         top.spacing = 6
         top.alignment = .center
 
-        let scroll = UIScrollView()
+        let scroll = PanelScrollView()
         scroll.showsHorizontalScrollIndicator = false
         scroll.prepareForKeyboard()
         let chips = UIStackView()

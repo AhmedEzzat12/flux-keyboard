@@ -4,6 +4,7 @@
 # Usage: scripts/install-device.sh [device-udid]
 #   DEVELOPMENT_TEAM=XXXXXXXXXX  signing team (default: Personal Team below)
 #   APP_GROUPS=1                 keep App Group entitlements (needs a paid team)
+#   CONFIGURATION=Debug          debug build (default: Release)
 #
 # Free Personal Teams can't use App Groups, so by default the "-free" entitlements
 # (Keychain sharing only) are used; settings sync through a private pasteboard instead.
@@ -35,15 +36,18 @@ if [[ "${APP_GROUPS:-0}" == "1" ]]; then
   SUFFIX=""
 fi
 
-echo "Building for $DEVICE (team $TEAM)..."
-xcodebuild -project FluxKeyboard.xcodeproj -scheme FluxKeyboard \
+# Release: optimized Swift is several times faster than Debug, which matters for a keyboard on every key press.
+CONFIG="${CONFIGURATION:-Release}"
+
+echo "Building $CONFIG for $DEVICE (team $TEAM)..."
+xcodebuild -project FluxKeyboard.xcodeproj -scheme FluxKeyboard -configuration "$CONFIG" \
   -destination "id=$DEVICE" -derivedDataPath build/Device \
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" FLUX_ENT_SUFFIX="$SUFFIX" \
   -quiet build
 
 echo "Installing..."
 xcrun devicectl device install app --device "$DEVICE" \
-  build/Device/Build/Products/Debug-iphoneos/FluxKeyboard.app >/dev/null
+  "build/Device/Build/Products/$CONFIG-iphoneos/FluxKeyboard.app" >/dev/null
 
 xcrun devicectl device process launch --device "$DEVICE" com.ahmedsalama.flux >/dev/null
 echo "Installed and launched Flux Keyboard."

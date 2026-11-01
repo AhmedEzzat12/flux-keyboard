@@ -60,6 +60,9 @@ enum SettingKey {
     static let autofill = "autofill"
     /// When the user last asked to delete learned words; the keyboard clears its own copy when it sees a newer one.
     static let learnedResetAt = "learnedResetAt"
+    /// When the user last deleted all clipboard items, and whether pinned ones were kept.
+    static let clipboardResetAt = "clipboardResetAt"
+    static let clipboardResetKeepsPinned = "clipboardResetKeepsPinned"
 }
 
 enum NumberRowSize: String, CaseIterable, Identifiable {

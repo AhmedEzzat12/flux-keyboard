@@ -216,30 +216,41 @@ final class KeyView: UIView {
 final class KeyPreviewView: UIView {
     private let shape = CAShapeLayer()
     private let label = UILabel()
+    private var pathKey: (CGSize, CGFloat)?
 
-    init(text: String, keyFrame: CGRect, theme: KeyboardTheme, maxTop: CGFloat) {
-        let bubbleW = keyFrame.width + 24
-        let bubbleH = min(keyFrame.height * 1.1, keyFrame.minY - maxTop)
-        let total = CGRect(x: keyFrame.midX - bubbleW / 2, y: keyFrame.minY - bubbleH,
-                           width: bubbleW, height: bubbleH + keyFrame.height)
-        super.init(frame: total)
+    /// Built once and reused for every key press (see `KeyboardView.preview(for:)`).
+    init() {
+        super.init(frame: .zero)
         isUserInteractionEnabled = false
-        let local = CGRect(x: (bubbleW - keyFrame.width) / 2, y: bubbleH, width: keyFrame.width, height: keyFrame.height)
-        shape.path = Self.path(bubble: CGRect(x: 0, y: 0, width: bubbleW, height: bubbleH), key: local,
-                               radius: theme.cornerRadius + 2).cgPath
-        shape.fillColor = theme.popup.cgColor
         shape.shadowColor = UIColor.black.cgColor
-        shape.shadowOpacity = theme.isDark ? 0.5 : 0.18
         shape.shadowRadius = 6
         shape.shadowOffset = CGSize(width: 0, height: 2)
         layer.addSublayer(shape)
-        label.text = text
         label.textAlignment = .center
         label.font = .systemFont(ofSize: 36, weight: .regular)
         label.adjustsFontSizeToFitWidth = true
+        addSubview(label)
+    }
+
+    func configure(text: String, keyFrame: CGRect, theme: KeyboardTheme, maxTop: CGFloat) {
+        let bubbleW = keyFrame.width + 24
+        let bubbleH = min(keyFrame.height * 1.1, keyFrame.minY - maxTop)
+        frame = CGRect(x: keyFrame.midX - bubbleW / 2, y: keyFrame.minY - bubbleH,
+                       width: bubbleW, height: bubbleH + keyFrame.height)
+        // The bubble shape only depends on the key size, so it's rebuilt only when that changes.
+        let radius = theme.cornerRadius + 2
+        if pathKey?.0 != frame.size || pathKey?.1 != radius {
+            let local = CGRect(x: (bubbleW - keyFrame.width) / 2, y: bubbleH, width: keyFrame.width, height: keyFrame.height)
+            let path = Self.path(bubble: CGRect(x: 0, y: 0, width: bubbleW, height: bubbleH), key: local, radius: radius).cgPath
+            shape.path = path
+            shape.shadowPath = path   // Without it the shadow is computed from pixels on every frame.
+            pathKey = (frame.size, radius)
+        }
+        shape.fillColor = theme.popup.cgColor
+        shape.shadowOpacity = theme.isDark ? 0.5 : 0.18
+        label.text = text
         label.textColor = theme.keyText
         label.frame = CGRect(x: 2, y: 2, width: bubbleW - 4, height: bubbleH - 4)
-        addSubview(label)
     }
 
     required init?(coder: NSCoder) { fatalError() }

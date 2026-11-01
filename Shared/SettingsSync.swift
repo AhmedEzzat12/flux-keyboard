@@ -44,7 +44,8 @@ enum SettingsSync {
     private static func localContent() -> Content {
         let defaults = AppGroup.defaults
         var settings: [String: Any] = [:]
-        for key in Array(KeyboardSettings.defaultValues.keys) + [SettingKey.fullAccessSeen, SettingKey.learnedResetAt] {
+        for key in Array(KeyboardSettings.defaultValues.keys) + [SettingKey.fullAccessSeen, SettingKey.learnedResetAt,
+                                                                  SettingKey.clipboardResetAt, SettingKey.clipboardResetKeepsPinned] {
             if let value = defaults.object(forKey: key) { settings[key] = value }
         }
         return Content(settings: settings,

@@ -7,7 +7,7 @@ final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
 }
 
 final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate {
-    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, themes, proofread, composePrompt, compose }
+    private enum Mode: Equatable { case keys, menu, emoji, emojiSearch, clipboard, textEdit, proofread, composePrompt, compose }
 
     private var settings = KeyboardSettings.load()
     private var theme = KeyboardTheme.glassLight
@@ -126,6 +126,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         autofillProfile = AutoFillStore.load()
         savedCards = CardStore.summaries()
         applyLearnedReset()
+        ClipboardStore.applyRemoteDeleteIfNeeded()
         for lex in [Lexicon.shared, Lexicon.arabic] {
             lex.blockOffensive = settings.blockOffensive
             lex.reloadUserData()
@@ -241,7 +242,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let b = root.bounds
         heightConstraint?.constant = keyboardHeight
         popupLayer.frame = b
-        let fullPanel = [.emoji, .clipboard, .textEdit, .themes, .proofread, .compose].contains(mode)
+        let fullPanel = [.emoji, .clipboard, .textEdit, .proofread, .compose].contains(mode)
         strip.isHidden = fullPanel || mode == .emojiSearch || mode == .composePrompt
         keyboardView.isHidden = fullPanel || mode == .menu
 
@@ -320,7 +321,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// results (Writing tools, Write) or a query (emoji search) are left as they are.
     private func redrawPanelForTheme() {
         switch mode {
-        case .menu, .emoji, .clipboard, .textEdit, .themes: setMode(mode)
+        case .menu, .emoji, .clipboard, .textEdit: setMode(mode)
         default: break
         }
     }
@@ -501,6 +502,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .glideBegan: break
         case .glide(let points): commitGlide(points)
         }
+    }
+
+    /// Same haptic and click as a key, for taps in panels (emoji, emoji search).
+    private func panelFeedback(delete: Bool = false) {
+        haptic?.impactOccurred()
+        haptic?.prepare()
+        guard settings.sound else { return }
+        if hasFullAccess { AudioServicesPlaySystemSound(delete ? 1155 : 1104) } else { UIDevice.current.playInputClick() }
     }
 
     private func feedback(for key: Key) {
@@ -926,6 +935,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         }
         if s.isEmoji {
+            panelFeedback()
             if !currentWord.isEmpty { proxy.insertText(" ") }
             proxy.insertText(s.text)
             EmojiPanel.recordRecent(s.text)
@@ -1025,7 +1035,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)
         case .oneHanded: setOneHanded(oneHanded == .off ? .right : .off); setMode(.keys)
-        case .themes: setMode(.themes)
         case .settings: openContainerApp()
         }
     }
@@ -1063,7 +1072,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .emoji:
             let p = EmojiPanel(theme: theme, lettersLabel: language == .arabic ? "أبج" : "ABC")
             p.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
-            p.onDelete = { [weak self] in self?.proxy.deleteBackward() }
+            p.onTouchFeedback = { [weak self] in self?.panelFeedback() }
+            p.onDelete = { [weak self] in
+                self?.panelFeedback(delete: true)
+                self?.proxy.deleteBackward()
+            }
             p.onABC = { [weak self] in self?.setMode(.keys) }
             p.onSearch = { [weak self] in self?.setMode(.emojiSearch) }
             panel = p
@@ -1074,6 +1087,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let bar = EmojiSearchBar(theme: theme)
             bar.onCancel = { [weak self] in self?.setMode(.emoji) }
             bar.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
+            bar.onTouchFeedback = { [weak self] in self?.panelFeedback() }
             matchThemeStyle(bar)
             root.addSubview(bar)
             searchBar = bar
@@ -1089,30 +1103,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let p = TextEditPanel(theme: theme)
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onAction = { [weak self] a in self?.edit(a) }
-            panel = p
-        case .themes:
-            let p = ThemePanel(theme: theme, current: ThemeID(rawValue: settings.themeID) ?? .system,
-                               borders: settings.keyBorders, dark: isDark, rows: isCompactHeight ? 1 : 2, width: view.bounds.width)
-            p.onBack = { [weak self] in self?.setMode(.keys) }
-            p.onSelect = { [weak self] id in
-                guard let self else { return }
-                self.settings.themeID = id.rawValue
-                KeyboardSettings.set(id.rawValue, for: SettingKey.theme)
-                if Motion.enabled {
-                    let fade = CATransition()
-                    fade.type = .fade
-                    fade.duration = 0.25
-                    self.root.layer.add(fade, forKey: "theme")
-                }
-                self.applyTheme()
-                self.setMode(.themes)
-            }
-            p.onBorders = { [weak self] on in
-                guard let self else { return }
-                self.settings.keyBorders = on
-                KeyboardSettings.set(on, for: SettingKey.keyBorders)
-                self.rebuild()
-            }
             panel = p
         case .composePrompt:
             page = .letters
@@ -1351,7 +1341,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
         case .textEdit: setMode(.textEdit)
-        case .themes: setMode(.themes)
         case .settings: openContainerApp()
         case .oneHanded:
             setOneHanded(oneHanded == .off ? .right : .off)
@@ -1550,9 +1539,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 final class EmojiSearchBar: UIView {
     var onCancel: (() -> Void)?
     var onEmoji: ((String) -> Void)?
+    var onTouchFeedback: (() -> Void)?
     private let field = UILabel()
     private let results = UIStackView()
-    private let scroll = UIScrollView()
+    private let scroll = PanelScrollView()
     private let theme: KeyboardTheme
 
     init(theme: KeyboardTheme) {
@@ -1635,6 +1625,7 @@ final class EmojiSearchBar: UIView {
             b.setTitle(e, for: .normal)
             b.titleLabel?.font = .systemFont(ofSize: 28)
             b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.addAction(UIAction { [weak self] _ in self?.onTouchFeedback?() }, for: .touchDown)
             b.addAction(UIAction { [weak self] _ in self?.onEmoji?(e) }, for: .touchUpInside)
             results.addArrangedSubview(b)
         }
