@@ -85,9 +85,7 @@ enum DocumentText {
             let before = proxy.documentContextBeforeInput ?? ""
             if before.isEmpty { break }
             collected = before + collected
-            let chars = before.count
-            for _ in 0..<chars { proxy.deleteBackward() }
-            if chars < 200 { break }
+            for _ in 0..<before.count { proxy.deleteBackward() }
             try? await Task.sleep(nanoseconds: settle)
         }
         if !collected.isEmpty {
