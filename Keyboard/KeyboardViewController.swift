@@ -42,6 +42,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private var clipboardTimer: Timer?
     private var composeBar: ComposeBar?
+    private var autofillProfile = AutoFillProfile()
     private var composeQuery = ""
     private var composeCursor = 0
     private var composeDraft = ""
@@ -101,6 +102,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         // Without an App Group (free developer accounts), pick up changes made in the app.
         if hasFullAccess { SettingsSync.pull() }
         settings = KeyboardSettings.load()
+        autofillProfile = AutoFillStore.load()
         for lex in [Lexicon.shared, Lexicon.arabic] {
             lex.blockOffensive = settings.blockOffensive
             lex.reloadUserData()
@@ -680,9 +682,25 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         guard mode == .keys || mode == .menu else { return }
         if deletePreviewActive { return }
         if mode == .menu { strip.show(.message("Tools")); return }
+        // The user's own details first, like iOS AutoFill (also in phone-pad fields).
+        if settings.autofill, !(proxy.isSecureTextEntry ?? false) {
+            let offers = AutoFillSuggester.offers(
+                profile: autofillProfile, contentType: proxy.textContentType, keyboardType: proxy.keyboardType ?? .default,
+                before: before, currentWord: currentWord,
+                clipboardText: proxy.textContentType == .oneTimeCode && hasFullAccess ? UIPasteboard.general.string : nil)
+            if !offers.isEmpty {
+                var items = offers.map { StripSuggestion(text: $0.value, autofillReplacing: $0.replacing) }
+                items[0].isPrimary = true
+                strip.show(.suggestions(items))
+                return
+            }
+        }
         let t = proxy.keyboardType ?? .default
         let numeric = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(t)
-        guard settings.showSuggestions, !numeric, !(proxy.isSecureTextEntry ?? false) else {
+        // Word suggestions are noise in addresses: "name@example.com" isn't made of words.
+        let addressField = [.emailAddress, .URL, .webSearch].contains(t)
+            || [UITextContentType.emailAddress, .URL, .username].contains(proxy.textContentType ?? UITextContentType(rawValue: ""))
+        guard settings.showSuggestions, !numeric, !addressField, !(proxy.isSecureTextEntry ?? false) else {
             suggestionSet = nil
             strip.show(.toolbar)
             return
@@ -740,6 +758,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func pick(_ s: StripSuggestion) {
+        if let replacing = s.autofillReplacing {
+            deleteCharacters(replacing)
+            proxy.insertText(s.text)
+            lastGlide = nil
+            lastAutocorrect = nil
+            autoSpaceAfterPick = false
+            updateShiftForContext()
+            updateSuggestions()
+            return
+        }
         if s.isEmoji {
             if !currentWord.isEmpty { proxy.insertText(" ") }
             proxy.insertText(s.text)

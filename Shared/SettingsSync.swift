@@ -32,14 +32,17 @@ enum SettingsSync {
             if let value = defaults.object(forKey: key) { settings[key] = value }
         }
         let personal = try? Data(contentsOf: SharedFile.url(SharedFile.personal))
+        let autofill = try? Data(contentsOf: SharedFile.url(AutoFillStore.file))
         // Skip when nothing changed, so idle publishes don't bump the timestamp.
         if let remote = remoteSnapshot(), NSDictionary(dictionary: remote.payload["settings"] as? [String: Any] ?? [:])
-            .isEqual(to: settings), remote.payload["personal"] as? Data == personal {
+            .isEqual(to: settings), remote.payload["personal"] as? Data == personal,
+           remote.payload["autofill"] as? Data == autofill {
             return
         }
         let now = Date()
         var payload: [String: Any] = ["date": now, "settings": settings]
         if let personal { payload["personal"] = personal }
+        if let autofill { payload["autofill"] = autofill }
         guard let data = try? PropertyListSerialization.data(fromPropertyList: payload, format: .binary, options: 0) else { return }
         pasteboard.setData(data, forPasteboardType: type)
         defaults.set(now.timeIntervalSince1970, forKey: localDateKey)
@@ -63,6 +66,9 @@ enum SettingsSync {
         for (key, value) in payload["settings"] as? [String: Any] ?? [:] { defaults.set(value, forKey: key) }
         if let personal = payload["personal"] as? Data {
             try? personal.write(to: SharedFile.url(SharedFile.personal), options: .atomic)
+        }
+        if let autofill = payload["autofill"] as? Data {
+            try? autofill.write(to: SharedFile.url(AutoFillStore.file), options: .atomic)
         }
         defaults.set(date.timeIntervalSince1970, forKey: localDateKey)
         return true

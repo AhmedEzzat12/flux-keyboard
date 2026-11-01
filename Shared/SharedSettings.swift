@@ -57,6 +57,7 @@ enum SettingKey {
     static let clipboardRetention = "clipboardRetention"
     static let numberRowSize = "numberRowSize"
     static let animations = "animations"
+    static let autofill = "autofill"
 }
 
 enum NumberRowSize: String, CaseIterable, Identifiable {
@@ -136,6 +137,7 @@ struct KeyboardSettings {
     var arabicDigits: Bool
     var numberRowSize: NumberRowSize
     var animations: Bool
+    var autofill: Bool
 
     static let defaultValues: [String: Any] = [
         SettingKey.theme: ThemeID.system.rawValue,
@@ -171,6 +173,7 @@ struct KeyboardSettings {
         SettingKey.clipboardRetention: 168,
         SettingKey.numberRowSize: NumberRowSize.compact.rawValue,
         SettingKey.animations: true,
+        SettingKey.autofill: true,
     ]
 
     static func registerDefaults() {
@@ -212,7 +215,8 @@ struct KeyboardSettings {
             languages: Self.parseLanguages(d.string(forKey: SettingKey.languages)),
             arabicDigits: d.bool(forKey: SettingKey.arabicDigits),
             numberRowSize: NumberRowSize(rawValue: d.string(forKey: SettingKey.numberRowSize) ?? "") ?? .compact,
-            animations: d.bool(forKey: SettingKey.animations)
+            animations: d.bool(forKey: SettingKey.animations),
+            autofill: d.bool(forKey: SettingKey.autofill)
         )
     }
 

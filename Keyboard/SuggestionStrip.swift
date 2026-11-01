@@ -5,6 +5,8 @@ struct StripSuggestion {
     var isPrimary = false
     var isEmoji = false
     var isVerbatim = false   // The literal typed word, shown in quotes when unknown
+    /// Set for the user's own details: how many typed characters the value replaces.
+    var autofillReplacing: Int? = nil
 }
 
 enum ToolbarAction: CaseIterable {

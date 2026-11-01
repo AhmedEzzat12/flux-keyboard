@@ -40,6 +40,7 @@ struct ContentView: View {
                 }
 
                 Section {
+                    row(.autofill, "AutoFill", "person.text.rectangle.fill", .green)
                     row(.dictionary, "Dictionary", "character.book.closed.fill", .brown)
                     row(.clipboard, "Clipboard", "list.clipboard.fill", .indigo)
                     row(.privacy, "Privacy", "hand.raised.fill", .blue)
@@ -57,6 +58,7 @@ struct ContentView: View {
                 case .theme: ThemeView()
                 case .correction: TextCorrectionView()
                 case .glide: GlideView()
+                case .autofill: AutoFillView()
                 case .dictionary: DictionaryView()
                 case .clipboard: ClipboardSettingsView()
                 case .privacy: PrivacyView()
@@ -115,7 +117,7 @@ struct ContentView: View {
 }
 
 enum Route: Hashable {
-    case languages, preferences, theme, correction, glide, dictionary, clipboard, privacy, fullAccess, about
+    case languages, preferences, theme, correction, glide, autofill, dictionary, clipboard, privacy, fullAccess, about
 }
 
 /// What the app can tell about the keyboard's setup.
