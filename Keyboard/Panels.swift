@@ -598,7 +598,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
 // MARK: - Text editing
 
 enum EditAction {
-    case left, right, wordLeft, wordRight, lineStart, lineEnd, copy, cut, paste, delete, deleteWord
+    case left, right, wordLeft, wordRight, lineStart, lineEnd, selectAll, copy, cut, paste, delete, deleteWord
 }
 
 final class TextEditPanel: UIView {
@@ -606,13 +606,30 @@ final class TextEditPanel: UIView {
     var onBack: (() -> Void)?
     private var repeatTimer: Timer?
     private var header: PanelHeader!
+    private var selectAllButton: UIButton!
+    private let theme: KeyboardTheme
+    private(set) var allSelected = false
 
     func flash(_ text: String) {
         header.titleLabel.text = text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.header.titleLabel.text = "Text editing" }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self else { return }
+            self.header.titleLabel.text = self.allSelected ? "All text selected" : "Text editing"
+        }
+    }
+
+    func setAllSelected(_ selected: Bool) {
+        allSelected = selected
+        var c = selectAllButton.configuration
+        c?.baseBackgroundColor = selected ? theme.accent : theme.specialKey
+        c?.baseForegroundColor = selected ? theme.accentText : theme.keyText
+        selectAllButton.configuration = c
+        selectAllButton.accessibilityTraits = selected ? [.button, .selected] : .button
+        header.titleLabel.text = selected ? "All text selected" : "Text editing"
     }
 
     init(theme: KeyboardTheme) {
+        self.theme = theme
         super.init(frame: .zero)
         let header = PanelHeader(title: "Text editing", theme: theme) { [weak self] in self?.onBack?() }
         self.header = header
@@ -650,11 +667,13 @@ final class TextEditPanel: UIView {
             s.distribution = .fillEqually
             return s
         }
+        let selectAll = button("selection.pin.in.out", "Select all", .selectAll)
+        self.selectAllButton = selectAll
         let grid = UIStackView(arrangedSubviews: [
             row([button("arrow.left.to.line", "Line start", .lineStart), button("chevron.left", nil, .left, repeats: true),
                  button("chevron.right", nil, .right, repeats: true), button("arrow.right.to.line", "Line end", .lineEnd)]),
-            row([button("chevron.left.2", "Word", .wordLeft, repeats: true), button("delete.left.fill", "Delete word", .deleteWord, repeats: true),
-                 button("chevron.right.2", "Word", .wordRight, repeats: true)]),
+            row([button("chevron.left.2", "Word", .wordLeft, repeats: true), selectAll,
+                 button("delete.left.fill", "Delete word", .deleteWord, repeats: true), button("chevron.right.2", "Word", .wordRight, repeats: true)]),
             row([button("scissors", "Cut", .cut), button("doc.on.doc", "Copy", .copy),
                  button("doc.on.clipboard", "Paste", .paste), button("delete.left", "Delete", .delete, repeats: true)]),
         ])

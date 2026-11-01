@@ -126,7 +126,7 @@ enum ClipboardStore {
         var saved: ClipboardItem?
         if pasteboard.hasStrings || pasteboard.hasURLs {
             // Can come back nil if iOS refused the read (app not in the foreground, paste denied).
-            guard let text = pasteboard.string ?? pasteboard.url?.absoluteString else { return nil }
+            guard let text = readText(pasteboard) else { return nil }
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 add(text)
                 saved = load().first
@@ -137,7 +137,8 @@ enum ClipboardStore {
             saved = load().first
         }
         // Only mark this copy as handled once it was actually read, so a refused read is retried.
-        AppGroup.defaults.set(count, forKey: changeCountKey)
+        // Read changeCount again in case materializing a Universal Clipboard item from Mac bumped it.
+        AppGroup.defaults.set(pasteboard.changeCount, forKey: changeCountKey)
         return saved
     }
 
@@ -163,6 +164,13 @@ enum ClipboardStore {
         AppGroup.defaults.set(keepPinned, forKey: SettingKey.clipboardResetKeepsPinned)
         AppGroup.defaults.set(now, forKey: SettingKey.clipboardResetAt)
         SettingsSync.publish()
+    }
+
+    /// The copied text or link, with a single read: each read can show iOS's "pasted from…" notice.
+    static func readText(_ pasteboard: UIPasteboard = .general) -> String? {
+        if pasteboard.hasStrings { return pasteboard.string }
+        if pasteboard.hasURLs { return pasteboard.url?.absoluteString }
+        return nil
     }
 
     /// Call after Flux itself writes to the clipboard so that write isn't saved again.

@@ -50,6 +50,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var composeDraft = ""
     private var composeJob: Task<Void, Never>?
     private var proofreadJob: Task<Void, Never>?
+    private var editJob: Task<Void, Never>?
+    private var allSelected = false
     private var proofreadResult: ProofreadResult?
     private var proofreadIsSelection = false
     private var proofreadScopeTitle = "all text"
@@ -178,12 +180,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        // Once the paste chip was shown and the keyboard is closed without using it, don't keep offering it.
+        if strip.clipChip != nil, let shownAt = clipChipDate, Date().timeIntervalSince(shownAt) > 0.5 {
+            clearClipChip(markUsed: true)
+        }
         Lexicon.shared.save()
         Lexicon.arabic.save()
         clipboardTimer?.invalidate()
         clipboardTimer = nil
         proofreadJob?.cancel()
         composeJob?.cancel()
+        editJob?.cancel()
         keyboardView.cancelAllTouches()
     }
 
@@ -833,7 +840,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let offers = AutoFillSuggester.offers(
                 profile: autofillProfile, contentType: proxy.textContentType, keyboardType: proxy.keyboardType ?? .default,
                 before: before, currentWord: currentWord,
-                clipboardText: proxy.textContentType == .oneTimeCode && hasFullAccess ? UIPasteboard.general.string : nil)
+                clipboardText: proxy.textContentType == .oneTimeCode && hasFullAccess
+                    ? clipText(UIPasteboard.general, count: UIPasteboard.general.changeCount) : nil)
             if !offers.isEmpty {
                 var items = offers.map { StripSuggestion(text: $0.value, autofillReplacing: $0.replacing) }
                 items[0].isPrimary = true
@@ -1011,14 +1019,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             guard let self else { return }
             self.setMode(self.mode == .menu ? .keys : .menu)
         }
-        strip.onDismiss = { [weak self] in self?.dismissKeyboard() }
+        strip.onDismiss = { [weak self] in
+            if self?.strip.clipChip != nil { self?.clearClipChip(markUsed: true) }
+            self?.dismissKeyboard()
+        }
         strip.onMenuLongPress = { [weak self] in self?.startProofread() }
         strip.onToolbar = { [weak self] action in self?.perform(action) }
         strip.onPasteChip = { [weak self] in
             guard let self, let clip = self.recentClip else { return }
             self.useClip(clip.item)
         }
-        strip.onClipPermission = { [weak self] in self?.openContainerApp(path: "pastepermission") }
+        strip.onClipPermission = { [weak self] in
+            // After allowing paste in Settings, try reading this copy again.
+            UserDefaults.standard.removeObject(forKey: Self.clipTextCountKey)
+            self?.strip.clipChip = nil
+            self?.openContainerApp(path: "pastepermission")
+        }
         strip.onFullAccessChip = { [weak self] in self?.openContainerApp(path: "fullaccess") }
     }
 
@@ -1045,6 +1061,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func tearDownPanels(keepingJobFor newMode: Mode? = nil) {
         if newMode != .proofread { proofreadJob?.cancel() }
         if newMode != .compose { composeJob?.cancel() }
+        if newMode != .textEdit {
+            editJob?.cancel()
+            allSelected = false
+        }
         panel?.removeFromSuperview()
         panel = nil
         searchBar?.removeFromSuperview()
@@ -1385,37 +1405,122 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Text editing
 
+    private func setAllSelected(_ selected: Bool) {
+        allSelected = selected
+        (panel as? TextEditPanel)?.setAllSelected(selected)
+    }
+
     private func edit(_ action: EditAction) {
         switch action {
-        case .left: proxy.adjustTextPosition(byCharacterOffset: -1)
-        case .right: proxy.adjustTextPosition(byCharacterOffset: 1)
-        case .wordLeft: proxy.adjustTextPosition(byCharacterOffset: -wordDeleteLength(in: before))
+        case .selectAll:
+            if allSelected {
+                setAllSelected(false)
+                return
+            }
+            let hasText = !before.isEmpty || !(proxy.documentContextAfterInput ?? "").isEmpty || !(proxy.selectedText ?? "").isEmpty
+            guard hasText else { flash("Nothing to select"); return }
+            setAllSelected(true)
+        case .left:
+            setAllSelected(false)
+            proxy.adjustTextPosition(byCharacterOffset: -1)
+        case .right:
+            setAllSelected(false)
+            proxy.adjustTextPosition(byCharacterOffset: 1)
+        case .wordLeft:
+            setAllSelected(false)
+            proxy.adjustTextPosition(byCharacterOffset: -wordDeleteLength(in: before))
         case .wordRight:
+            setAllSelected(false)
             let after = proxy.documentContextAfterInput ?? ""
             proxy.adjustTextPosition(byCharacterOffset: wordDeleteLength(in: String(after.reversed())))
         case .lineStart:
+            setAllSelected(false)
             let line = before.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
             proxy.adjustTextPosition(byCharacterOffset: -line.count)
         case .lineEnd:
+            setAllSelected(false)
             let after = proxy.documentContextAfterInput ?? ""
             let line = after.split(separator: "\n", omittingEmptySubsequences: false).first ?? ""
             proxy.adjustTextPosition(byCharacterOffset: line.count)
         case .copy, .cut:
+            if allSelected {
+                guard hasFullAccess else { flash("Copy needs Full Access"); return }
+                setAllSelected(false)
+                editJob?.cancel()
+                editJob = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let snapshot = await DocumentText.readAll(self.proxy)
+                    guard !Task.isCancelled, !snapshot.text.isEmpty else { return }
+                    self.copyToSystem(snapshot.text)
+                    if action == .cut {
+                        await DocumentText.replaceAll(self.proxy, original: snapshot.text, corrected: "")
+                        self.flash("Cut all text")
+                    } else {
+                        self.flash("Copied all text")
+                    }
+                    self.updateSuggestions()
+                }
+                return
+            }
             guard let selected = proxy.selectedText, !selected.isEmpty else {
-                flash("Select text in the app first"); return
+                flash("Tap Select all, or select text in the app"); return
             }
             guard hasFullAccess else { flash("Copy needs Full Access"); return }
-            UIPasteboard.general.string = selected
-            if settings.clipboard { ClipboardStore.captureIfChanged() }
+            copyToSystem(selected)
             if action == .cut { proxy.deleteBackward() }
         case .paste:
+            if allSelected {
+                guard hasFullAccess else { flash("Paste needs Full Access"); return }
+                let board = UIPasteboard.general
+                let count = board.changeCount
+                guard let text = clipText(board, count: count) ?? ClipboardStore.readText(board) else { return }
+                rememberClipText(text, count: board.changeCount)
+                setAllSelected(false)
+                editJob?.cancel()
+                editJob = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let snapshot = await DocumentText.readAll(self.proxy)
+                    guard !Task.isCancelled else { return }
+                    await DocumentText.replaceAll(self.proxy, original: snapshot.text, corrected: text)
+                    if self.settings.clipboard { ClipboardStore.captureIfChanged() }
+                    self.clearClipChip()
+                    self.updateSuggestions()
+                }
+                return
+            }
             pasteFromSystem()
-        case .delete:
-            proxy.deleteBackward()
-        case .deleteWord:
-            // (Keyboards can't select text, so there's no "Select" here; deleting a word is the useful neighbour.)
-            deleteWords(1)
+        case .delete, .deleteWord:
+            if allSelected {
+                setAllSelected(false)
+                editJob?.cancel()
+                editJob = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let snapshot = await DocumentText.readAll(self.proxy)
+                    guard !Task.isCancelled, !snapshot.text.isEmpty else { return }
+                    await DocumentText.replaceAll(self.proxy, original: snapshot.text, corrected: "")
+                    self.flash("Deleted all text")
+                    self.updateSuggestions()
+                }
+                return
+            }
+            if action == .delete {
+                proxy.deleteBackward()
+            } else {
+                deleteWords(1)
+            }
         }
+    }
+
+    private func copyToSystem(_ text: String) {
+        UIPasteboard.general.string = text
+        let count = UIPasteboard.general.changeCount
+        if settings.clipboard {
+            ClipboardStore.add(text)
+            ClipboardStore.markCurrentPasteboardSeen()
+        }
+        UserDefaults.standard.set(count, forKey: Self.seenCountKey)
+        UserDefaults.standard.set(count, forKey: Self.usedCountKey)
+        rememberClipText(nil, count: count)
     }
 
     private func flash(_ text: String) {
@@ -1450,13 +1555,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func checkClipboard() {
         let board = UIPasteboard.general
         let defaults = UserDefaults.standard
-        let count = board.changeCount
+        var count = board.changeCount
         let now = Date().timeIntervalSince1970
         if count != defaults.integer(forKey: Self.seenCountKey) {
             // New copy since the keyboard last looked (here or in another app).
-            defaults.set(count, forKey: Self.seenCountKey)
             defaults.set(now, forKey: Self.noticedAtKey)
-            if settings.clipboard { ClipboardStore.captureIfChanged(board) }
+            let captured = settings.clipboard ? ClipboardStore.captureIfChanged(board) : nil
+            // Reading a Universal Clipboard item from Mac can bump changeCount when iOS materializes it.
+            count = board.changeCount
+            defaults.set(count, forKey: Self.seenCountKey)
+            if let captured, !captured.isImage {
+                // Saving it already read the text; keep that so the suggestion doesn't read it again.
+                rememberClipText(captured.text, count: count)
+            }
             (panel as? ClipboardPanel)?.reload(enabled: settings.clipboard, hasFullAccess: hasFullAccess)
             strip.clipChip = nil
         }
@@ -1464,9 +1575,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let unused = count != defaults.integer(forKey: Self.usedCountKey)
         let hasContent = (board.hasStrings || board.hasURLs || board.hasImages) && !ClipboardStore.isConcealed(board)
         if fresh && unused && hasContent {
-            // Like iOS, the last copied item stays offered for a few minutes, across keyboard openings.
+            // Like iOS, the last copied item stays offered until used or dismissed.
             guard strip.clipChip == nil else { return }
-            if let text = board.string ?? board.url?.absoluteString {
+            if let text = clipText(board, count: count) {
+                count = board.changeCount
+                defaults.set(count, forKey: Self.seenCountKey)
                 recentClip = (ClipboardItem(text: text), Date())
                 strip.clipChip = .preview(text, isImage: false)
             } else if board.hasImages, settings.clipboard, let saved = ClipboardStore.load().first, saved.isImage {
@@ -1476,10 +1589,39 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 recentClip = nil
                 strip.clipChip = .secure(board.hasURLs ? "Copied link" : board.hasImages ? "Copied image" : "Copied text")
             }
+            clipChipDate = Date()
             if mode == .keys { updateSuggestions() }
         } else if strip.clipChip != nil {
             clearClipChip(markUsed: false)
+        } else if !fresh || !unused {
+            forgetClipText()
         }
+    }
+
+    // iOS shows its "pasted from…" notice every time the clipboard is read, so each copy is read at most
+    // once: the text is kept (in the keyboard's own storage) until the next copy, or until it's used or expires.
+    private static let clipTextCountKey = "clipTextChangeCount"
+    private static let clipTextKey = "clipText"
+
+    private func clipText(_ board: UIPasteboard, count: Int) -> String? {
+        let d = UserDefaults.standard
+        if d.object(forKey: Self.clipTextCountKey) != nil, d.integer(forKey: Self.clipTextCountKey) == count {
+            return d.string(forKey: Self.clipTextKey)   // nil when iOS refused the earlier read
+        }
+        let text = ClipboardStore.readText(board)
+        rememberClipText(text, count: board.changeCount)
+        return text
+    }
+
+    private func rememberClipText(_ text: String?, count: Int) {
+        UserDefaults.standard.set(count, forKey: Self.clipTextCountKey)
+        UserDefaults.standard.set(text, forKey: Self.clipTextKey)
+    }
+
+    /// Drops the kept text (it was used or is too old); the change count stays so it isn't read again.
+    private func forgetClipText() {
+        guard UserDefaults.standard.string(forKey: Self.clipTextKey) != nil else { return }
+        UserDefaults.standard.removeObject(forKey: Self.clipTextKey)
     }
 
     private func clearClipChip(markUsed: Bool = true) {
@@ -1487,6 +1629,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         recentClip = nil
         clipChipDate = nil
         strip.clipChip = nil
+        if markUsed { forgetClipText() }
         if mode == .keys { updateSuggestions() }
     }
 
@@ -1506,10 +1649,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func pasteFromSystem() {
         guard hasFullAccess else { flash("Paste needs Full Access"); return }
-        guard let text = UIPasteboard.general.string else { return }
+        let board = UIPasteboard.general
+        let count = board.changeCount
+        guard let text = clipText(board, count: count) ?? ClipboardStore.readText(board) else { return }
+        rememberClipText(text, count: board.changeCount)
         proxy.insertText(text)
         if settings.clipboard { ClipboardStore.captureIfChanged() }
-        updateSuggestions()
+        clearClipChip()
     }
 
     // MARK: Opening the app
