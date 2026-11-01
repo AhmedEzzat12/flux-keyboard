@@ -106,10 +106,21 @@ enum ClipboardStore {
     /// Saves whatever is on the system clipboard if it changed since the last save.
     /// Returns the new item, or nil if nothing new. Checking `changeCount` and `has…`
     /// never triggers the iOS paste prompt; only reading the content can.
+    /// Standard marker apps set on passwords and card numbers so clipboard managers skip them.
+    static let concealedType = "org.nspasteboard.ConcealedType"
+
+    static func isConcealed(_ pasteboard: UIPasteboard = .general) -> Bool {
+        pasteboard.contains(pasteboardTypes: [concealedType])
+    }
+
     @discardableResult
     static func captureIfChanged(_ pasteboard: UIPasteboard = .general) -> ClipboardItem? {
         let count = pasteboard.changeCount
         guard count != AppGroup.defaults.integer(forKey: changeCountKey) else { return nil }
+        if isConcealed(pasteboard) {
+            AppGroup.defaults.set(count, forKey: changeCountKey)
+            return nil
+        }
         var saved: ClipboardItem?
         if pasteboard.hasStrings || pasteboard.hasURLs {
             // Can come back nil if iOS refused the read (app not in the foreground, paste denied).

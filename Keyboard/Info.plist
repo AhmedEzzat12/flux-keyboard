@@ -20,6 +20,8 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>FluxKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.ahmedsalama.flux.shared</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
@@ -38,5 +40,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlocks your saved card before Flux fills it in.</string>
 </dict>
 </plist>

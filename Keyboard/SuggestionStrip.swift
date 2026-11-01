@@ -7,6 +7,8 @@ struct StripSuggestion {
     var isVerbatim = false   // The literal typed word, shown in quotes when unknown
     /// Set for the user's own details: how many typed characters the value replaces.
     var autofillReplacing: Int? = nil
+    /// A saved card: the number is only read (with Face ID) when tapped.
+    var cardID: UUID? = nil
 }
 
 enum ToolbarAction: CaseIterable {

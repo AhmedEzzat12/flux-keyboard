@@ -12,6 +12,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+    FLUX_ENT_SUFFIX: ""
 targets:
   FluxKeyboard:
     type: application
@@ -21,6 +22,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Flux Keyboard
+        FluxKeychainGroup: $(AppIdentifierPrefix)com.ahmedsalama.flux.shared
+        NSFaceIDUsageDescription: Unlocks your saved cards before Flux fills or shows them.
         CFBundleURLTypes:
           - CFBundleURLName: com.ahmedsalama.flux
             CFBundleURLSchemes: [fluxkeyboard]
@@ -29,13 +32,11 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-    entitlements:
-      path: App/FluxKeyboard.entitlements
-      properties:
-        com.apple.security.application-groups: [group.com.ahmedsalama.flux]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ahmedsalama.flux
+        # FLUX_ENT_SUFFIX=-free selects Keychain-only entitlements for free developer accounts.
+        CODE_SIGN_ENTITLEMENTS: App/FluxKeyboard$(FLUX_ENT_SUFFIX).entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: FluxKeyboardExtension
@@ -48,6 +49,8 @@ targets:
       path: Keyboard/Info.plist
       properties:
         CFBundleDisplayName: Flux
+        FluxKeychainGroup: $(AppIdentifierPrefix)com.ahmedsalama.flux.shared
+        NSFaceIDUsageDescription: Unlocks your saved card before Flux fills it in.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
@@ -56,10 +59,7 @@ targets:
             PrefersRightToLeft: false
             PrimaryLanguage: en-US
             RequestsOpenAccess: true
-    entitlements:
-      path: Keyboard/FluxKeyboardExtension.entitlements
-      properties:
-        com.apple.security.application-groups: [group.com.ahmedsalama.flux]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ahmedsalama.flux.keyboard
+        CODE_SIGN_ENTITLEMENTS: Keyboard/FluxKeyboardExtension$(FLUX_ENT_SUFFIX).entitlements

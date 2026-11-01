@@ -5,8 +5,8 @@
 #   DEVELOPMENT_TEAM=XXXXXXXXXX  signing team (default: Personal Team below)
 #   APP_GROUPS=1                 keep App Group entitlements (needs a paid team)
 #
-# Free Personal Teams can't use App Groups, so by default the entitlements are
-# dropped: the keyboard works, but settings made in the app don't reach it.
+# Free Personal Teams can't use App Groups, so by default the "-free" entitlements
+# (Keychain sharing only) are used; settings sync through a private pasteboard instead.
 # Free-team installs expire after 7 days; run this again to renew.
 set -euo pipefail
 
@@ -29,15 +29,16 @@ if [[ -n "$(command -v xcodegen)" ]]; then
   xcodegen generate --quiet
 fi
 
-ENTITLEMENTS=()
-if [[ "${APP_GROUPS:-0}" != "1" ]]; then
-  ENTITLEMENTS=(CODE_SIGN_ENTITLEMENTS=)
+# Free accounts can't use App Groups, but can share a Keychain group (used for saved cards).
+SUFFIX="-free"
+if [[ "${APP_GROUPS:-0}" == "1" ]]; then
+  SUFFIX=""
 fi
 
 echo "Building for $DEVICE (team $TEAM)..."
 xcodebuild -project FluxKeyboard.xcodeproj -scheme FluxKeyboard \
   -destination "id=$DEVICE" -derivedDataPath build/Device \
-  -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" ${ENTITLEMENTS[@]+"${ENTITLEMENTS[@]}"} \
+  -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" FLUX_ENT_SUFFIX="$SUFFIX" \
   -quiet build
 
 echo "Installing..."

@@ -31,6 +31,10 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>FluxKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.ahmedsalama.flux.shared</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlocks your saved cards before Flux fills or shows them.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -638,7 +638,7 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case write, proofread, rewrite, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
+    case write, proofread, rewrite, cards, emoji, clipboard, textEdit, oneHanded, themes, language, numberRow, glide, autocorrect, incognito, settings
 }
 
 /// Control Center-style grid of round glass buttons.
@@ -672,6 +672,7 @@ final class MenuPanel: UIView {
                 case .write: return ("square.and.pencil", "Write", nil)
                 case .proofread: return ("text.badge.checkmark", "Proofread", nil)
                 case .rewrite: return ("wand.and.sparkles", "Rewrite", nil)
+                case .cards: return ("creditcard", "Cards", nil)
                 case .emoji: return ("face.smiling", "Emoji", nil)
                 case .clipboard: return ("list.clipboard", "Clipboard", nil)
                 case .textEdit: return ("character.cursor.ibeam", "Editing", nil)

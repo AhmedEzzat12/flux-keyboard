@@ -9,6 +9,36 @@ enum AutoFillSuggester {
         let replacing: Int
     }
 
+    /// Saved cards for card fields: masked numbers (unlocked with Face ID on tap), expiry and cardholder name.
+    enum CardOffer {
+        case number(CardSummary)
+        case text(String)
+    }
+
+    static func cardOffers(cards: [CardSummary], contentType: UITextContentType?, before: String,
+                           force: Bool) -> [CardOffer] {
+        guard !cards.isEmpty else { return [] }
+        let typed = String(before.split(whereSeparator: \.isNewline).last ?? "").trimmingCharacters(in: .whitespaces)
+        let unique: ([String]) -> [CardOffer] = { values in
+            var seen = Set<String>()
+            return values.filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(3).map { .text($0) }
+        }
+        switch contentType {
+        case .creditCardNumber?:
+            return typed.isEmpty ? cards.prefix(3).map { .number($0) } : []
+        case .creditCardExpiration?:
+            return typed.isEmpty ? unique(cards.map(\.expiry)) : []
+        case .creditCardExpirationMonth?:
+            return typed.isEmpty ? unique(cards.map { String(format: "%02d", $0.expMonth) }) : []
+        case .creditCardExpirationYear?:
+            return typed.isEmpty ? unique(cards.map { String($0.expYear) }) : []
+        case .creditCardName?:
+            return typed.isEmpty ? unique(cards.map(\.holder)) : []
+        default:
+            return force ? cards.prefix(3).map { .number($0) } : []
+        }
+    }
+
     private enum Kind { case email, phone, name, givenName, familyName, address, street, street2, city, state,
                         cityState, postalCode, country, company, jobTitle, website, username, code }
 

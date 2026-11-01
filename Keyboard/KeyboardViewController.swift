@@ -43,6 +43,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var clipboardTimer: Timer?
     private var composeBar: ComposeBar?
     private var autofillProfile = AutoFillProfile()
+    private var savedCards: [CardSummary] = []
+    private var showCardsOnce = false
     private var composeQuery = ""
     private var composeCursor = 0
     private var composeDraft = ""
@@ -103,6 +105,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if hasFullAccess { SettingsSync.pull() }
         settings = KeyboardSettings.load()
         autofillProfile = AutoFillStore.load()
+        savedCards = CardStore.summaries()
         for lex in [Lexicon.shared, Lexicon.arabic] {
             lex.blockOffensive = settings.blockOffensive
             lex.reloadUserData()
@@ -682,6 +685,25 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         guard mode == .keys || mode == .menu else { return }
         if deletePreviewActive { return }
         if mode == .menu { strip.show(.message("Tools")); return }
+        // Saved cards in card fields (or when picked from the tools menu).
+        if settings.autofill, !(proxy.isSecureTextEntry ?? false) {
+            let cardOffers = AutoFillSuggester.cardOffers(cards: savedCards, contentType: proxy.textContentType,
+                                                          before: before, force: showCardsOnce)
+            if !cardOffers.isEmpty {
+                var items: [StripSuggestion] = cardOffers.map {
+                    switch $0 {
+                    case .number(let card):
+                        return StripSuggestion(text: card.nickname.isEmpty ? card.masked : "\(card.nickname) ••\(card.last4)",
+                                               autofillReplacing: 0, cardID: card.id)
+                    case .text(let value):
+                        return StripSuggestion(text: value, autofillReplacing: 0)
+                    }
+                }
+                items[0].isPrimary = true
+                strip.show(.suggestions(items))
+                return
+            }
+        }
         // The user's own details first, like iOS AutoFill (also in phone-pad fields).
         if settings.autofill, !(proxy.isSecureTextEntry ?? false) {
             let offers = AutoFillSuggester.offers(
@@ -715,6 +737,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
 
         let word = currentWord
+        // Never echo long numbers (card or account numbers) in the bar.
+        if word.count >= 6 && word.allSatisfy(\.isNumber) {
+            suggestionSet = nil
+            strip.show(.toolbar)
+            return
+        }
         if !word.isEmpty {
             let set = lexicon.suggestions(for: word, previous: previousWord)
             suggestionSet = set
@@ -758,6 +786,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func pick(_ s: StripSuggestion) {
+        if let id = s.cardID {
+            showCardsOnce = false
+            Task { @MainActor [weak self] in
+                do {
+                    let number = try await CardStore.number(for: id, reason: "Fill your card number")
+                    self?.proxy.insertText(number)
+                    self?.updateSuggestions()
+                } catch {
+                    self?.strip.show(.message("Card not filled"))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.updateSuggestions() }
+                }
+            }
+            return
+        }
         if let replacing = s.autofillReplacing {
             deleteCharacters(replacing)
             proxy.insertText(s.text)
@@ -1174,6 +1216,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         switch tile {
         case .proofread: startProofread()
         case .rewrite: startWriting(.friendly)
+        case .cards:
+            if savedCards.isEmpty {
+                setMode(.keys)
+                flash("Add cards in the Flux app › AutoFill")
+            } else {
+                showCardsOnce = true
+                setMode(.keys)
+            }
         case .write: openCompose()
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
@@ -1302,7 +1352,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         let fresh = now - defaults.double(forKey: Self.noticedAtKey) < Self.chipLifetime
         let unused = count != defaults.integer(forKey: Self.usedCountKey)
-        let hasContent = board.hasStrings || board.hasURLs || board.hasImages
+        let hasContent = (board.hasStrings || board.hasURLs || board.hasImages) && !ClipboardStore.isConcealed(board)
         if fresh && unused && hasContent {
             // Like iOS, the last copied item stays offered for a few minutes, across keyboard openings.
             guard strip.clipChip == nil else { return }
