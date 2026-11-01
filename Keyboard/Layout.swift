@@ -300,7 +300,8 @@ enum LayoutBuilder {
             let others = ctx.settings.languages.filter { $0 != ctx.language }
             row.append(Key(kind: .language, label: others.first?.shortCode ?? "", isSpecial: true)); used += 1
         }
-        if ctx.settings.emojiKey && ctx.page == .letters {
+        // Same keys on every page, so the space bar doesn't jump when switching to symbols.
+        if ctx.settings.emojiKey {
             row.append(Key(kind: .emoji, symbol: "face.smiling", isSpecial: true)); used += 1
         }
 
@@ -315,6 +316,8 @@ enum LayoutBuilder {
             trailing.append(Key(kind: .text(".com"), width: 1.5, label: ".com",
                                 alternates: [".org", ".net", ".edu", ".io", ".co", ".app", ".dev"], isSpecial: true))
             trailing.append(Key(kind: .character("."), isSpecial: true))
+        } else if ctx.page != .letters {
+            // The symbol pages already have period and comma keys in the row above.
         } else if arabic {
             trailing.append(Key(kind: .character("."), alternates: arabicPeriodOptions, isSpecial: true))
             trailing.append(Key(kind: .character("\u{064E}"), label: "◌\u{064E}", alternates: tashkeel,

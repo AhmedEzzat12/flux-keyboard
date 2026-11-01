@@ -119,11 +119,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        staleFieldAppearance = nil
         // Without an App Group (free developer accounts), pick up changes made in the app.
         if hasFullAccess { SettingsSync.pull() }
         settings = KeyboardSettings.load()
         autofillProfile = AutoFillStore.load()
         savedCards = CardStore.summaries()
+        applyLearnedReset()
         for lex in [Lexicon.shared, Lexicon.arabic] {
             lex.blockOffensive = settings.blockOffensive
             lex.reloadUserData()
@@ -164,6 +166,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         view.setNeedsLayout()
     }
 
+    /// Deletes learned words when the app asked for it since the keyboard last checked.
+    private func applyLearnedReset() {
+        let requested = AppGroup.defaults.double(forKey: SettingKey.learnedResetAt)
+        let applied = UserDefaults.standard.double(forKey: "learnedResetApplied")
+        guard requested > applied else { return }
+        SharedFile.learnedFiles.forEach(SharedFile.delete)
+        UserDefaults.standard.set(requested, forKey: "learnedResetApplied")
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         Lexicon.shared.save()
@@ -177,8 +188,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        applyTheme()
-        rebuild()
+        // Only a real switch while showing, not the first trait update when the keyboard appears.
+        if let previous = previousTraitCollection?.userInterfaceStyle, previous != .unspecified,
+           previous != traitCollection.userInterfaceStyle, view.window != nil {
+            staleFieldAppearance = textDocumentProxy.keyboardAppearance ?? .default
+        }
+        refreshThemeIfNeeded(force: true)
+        // The field's keyboard appearance can lag the system switch to light/dark; check again once it settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refreshThemeIfNeeded() }
     }
 
     override func textWillChange(_ textInput: UITextInput?) {}
@@ -187,7 +204,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         // The field, cursor or keyboard type may have changed. Rebuilding is skipped when the keys would be the same.
         let newPage = initialPage()
         if (newPage == .numberPad || newPage == .phonePad) != (page == .numberPad || page == .phonePad) { page = newPage }
-        if isDark != themeIsDark { applyTheme() }
+        refreshThemeIfNeeded()
         if mode == .keys { rebuild() }
         updateShiftForContext()
         setNeedsSuggestions()
@@ -260,8 +277,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Theme
 
+    /// The field's keyboard appearance when the system last switched light/dark. Apps often set it from
+    /// their color scheme and don't update it until the field is focused again, so until it changes the
+    /// system setting wins.
+    private var staleFieldAppearance: UIKeyboardAppearance?
+
     private var isDark: Bool {
-        textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark
+        let traitDark = traitCollection.userInterfaceStyle == .dark
+        let field = textDocumentProxy.keyboardAppearance ?? .default
+        if let stale = staleFieldAppearance, stale == field { return traitDark }
+        return field == .dark || traitDark
     }
 
     private func resolveTheme() -> KeyboardTheme {
@@ -278,6 +303,33 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         strip.apply(theme: theme)
         keyboardView.update(theme: theme)
         buildOneHandedColumn()
+        let views: [UIView?] = [strip, keyboardView, oneHandedColumn, popupLayer, panel, searchBar, composeBar]
+        views.forEach(matchThemeStyle)
+    }
+
+    /// Re-themes the keys and any open panel when the field or system switched between light and dark.
+    private func refreshThemeIfNeeded(force: Bool = false) {
+        let wasDark = themeIsDark
+        guard force || isDark != wasDark else { return }
+        applyTheme()
+        rebuild()
+        if wasDark != themeIsDark { redrawPanelForTheme() }
+    }
+
+    /// Panels take their colors when created; rebuild the open one when light/dark changes. Panels holding
+    /// results (Writing tools, Write) or a query (emoji search) are left as they are.
+    private func redrawPanelForTheme() {
+        switch mode {
+        case .menu, .emoji, .clipboard, .textEdit, .themes: setMode(mode)
+        default: break
+        }
+    }
+
+    /// System controls inside the keyboard (switches, menus, glass buttons, SF Symbols) follow the theme's
+    /// light/dark rather than the system's, so a light theme in dark mode doesn't get dark controls.
+    /// Set per subview: overriding the root view would change the trait collection `isDark` reads.
+    private func matchThemeStyle(_ view: UIView?) {
+        view?.overrideUserInterfaceStyle = theme.isDark ? .dark : .light
     }
 
     // MARK: Building keys
@@ -1022,6 +1074,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let bar = EmojiSearchBar(theme: theme)
             bar.onCancel = { [weak self] in self?.setMode(.emoji) }
             bar.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
+            matchThemeStyle(bar)
             root.addSubview(bar)
             searchBar = bar
             rebuild()
@@ -1039,7 +1092,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             panel = p
         case .themes:
             let p = ThemePanel(theme: theme, current: ThemeID(rawValue: settings.themeID) ?? .system,
-                               borders: settings.keyBorders, dark: isDark)
+                               borders: settings.keyBorders, dark: isDark, rows: isCompactHeight ? 1 : 2, width: view.bounds.width)
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onSelect = { [weak self] id in
                 guard let self else { return }
@@ -1078,6 +1131,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
             composeCursor = min(composeCursor, composeQuery.count)
             bar.update(query: composeQuery, cursor: composeCursor)
+            matchThemeStyle(bar)
             root.addSubview(bar)
             composeBar = bar
             rebuild()
@@ -1095,6 +1149,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         if let panel {
             panel.backgroundColor = .clear
+            matchThemeStyle(panel)
             root.addSubview(panel)
         }
         // Re-showing the same panel (e.g. after toggling a tile) updates it in place, without animating.
@@ -1368,12 +1423,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             pasteFromSystem()
         case .delete:
             proxy.deleteBackward()
-        case .selectWord:
-            // UITextDocumentProxy cannot set a selection range; best effort is to move to the word end.
-            let after = proxy.documentContextAfterInput ?? ""
-            let tail = after.prefix(while: Self.isWordChar).count
-            proxy.adjustTextPosition(byCharacterOffset: tail)
-            flash("iOS doesn't let keyboards select text")
+        case .deleteWord:
+            // (Keyboards can't select text, so there's no "Select" here; deleting a word is the useful neighbour.)
+            deleteWords(1)
         }
     }
 
@@ -1518,6 +1570,12 @@ final class EmojiSearchBar: UIView {
         cancel.tintColor = theme.keyText.withAlphaComponent(0.5)
         cancel.accessibilityLabel = "Close search"
         cancel.addAction(UIAction { [weak self] _ in self?.onCancel?() }, for: .touchUpInside)
+        // The query fills the pill so the clear button sits at its end.
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        cancel.setContentHuggingPriority(.required, for: .horizontal)
+        cancel.setContentCompressionResistancePriority(.required, for: .horizontal)
         let row = UIStackView(arrangedSubviews: [icon, field, cancel])
         row.spacing = 8
         row.alignment = .center

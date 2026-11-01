@@ -82,7 +82,11 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             self?.mode = segment?.selectedSegmentIndex == 1 ? .kaomoji : .emoji
             self?.buildSections()
             self?.collection.reloadData()
-            self?.categoryBar.isHidden = self?.mode == .kaomoji
+            // Hide the categories without removing them from the row, so delete stays at the right edge.
+            let kaomoji = self?.mode == .kaomoji
+            self?.categoryBar.alpha = kaomoji ? 0 : 1
+            self?.categoryBar.isUserInteractionEnabled = !kaomoji
+            self?.collection.setContentOffset(.zero, animated: false)
         }, for: .valueChanged)
         segment.widthAnchor.constraint(equalToConstant: 100).isActive = true
         let top = UIStackView(arrangedSubviews: [search, segment])
@@ -185,6 +189,14 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             categoryBar.addArrangedSubview(b)
             categoryButtons.append(b)
         }
+        highlightCategory(0)
+    }
+
+    /// Tints the category the grid is showing, like the iOS emoji keyboard.
+    private func highlightCategory(_ section: Int) {
+        for (i, b) in categoryButtons.enumerated() {
+            b.tintColor = i == section && mode == .emoji ? theme.accent : theme.stripText.withAlphaComponent(0.6)
+        }
     }
 
     private func buildSections() {
@@ -243,9 +255,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         dismissTones()
         guard mode == .emoji, let first = collection.indexPathsForVisibleItems.min() else { return }
-        for (i, b) in categoryButtons.enumerated() {
-            b.tintColor = i == first.section ? theme.accent : theme.stripText.withAlphaComponent(0.6)
-        }
+        highlightCategory(first.section)
     }
 
     private func baseEmoji(_ e: String) -> String {
@@ -554,7 +564,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
 // MARK: - Text editing
 
 enum EditAction {
-    case left, right, wordLeft, wordRight, lineStart, lineEnd, copy, cut, paste, delete, selectWord
+    case left, right, wordLeft, wordRight, lineStart, lineEnd, copy, cut, paste, delete, deleteWord
 }
 
 final class TextEditPanel: UIView {
@@ -609,7 +619,7 @@ final class TextEditPanel: UIView {
         let grid = UIStackView(arrangedSubviews: [
             row([button("arrow.left.to.line", "Line start", .lineStart), button("chevron.left", nil, .left, repeats: true),
                  button("chevron.right", nil, .right, repeats: true), button("arrow.right.to.line", "Line end", .lineEnd)]),
-            row([button("chevron.left.2", "Word", .wordLeft, repeats: true), button("text.cursor", "Select word", .selectWord),
+            row([button("chevron.left.2", "Word", .wordLeft, repeats: true), button("delete.left.fill", "Delete word", .deleteWord, repeats: true),
                  button("chevron.right.2", "Word", .wordRight, repeats: true)]),
             row([button("scissors", "Cut", .cut), button("doc.on.doc", "Copy", .copy),
                  button("doc.on.clipboard", "Paste", .paste), button("delete.left", "Delete", .delete, repeats: true)]),
@@ -765,7 +775,12 @@ final class ThemePanel: UIView {
     var onBorders: ((Bool) -> Void)?
     var onBack: (() -> Void)?
 
-    init(theme: KeyboardTheme, current: ThemeID, borders: Bool, dark: Bool) {
+    private let scroll = UIScrollView()
+    private weak var selectedSwatch: UIView?
+    private var revealedSelection = false
+
+    /// `rows`: 2 normally, 1 when the keyboard is short (landscape). Swatches shrink to fit `width`.
+    init(theme: KeyboardTheme, current: ThemeID, borders: Bool, dark: Bool, rows rowCount: Int = 2, width: CGFloat = 390) {
         super.init(frame: .zero)
         let header = PanelHeader(title: "Theme", theme: theme) { [weak self] in self?.onBack?() }
         let bordersLabel = UILabel()
@@ -779,24 +794,37 @@ final class ThemePanel: UIView {
         header.accessoryContainer.addArrangedSubview(bordersLabel)
         header.accessoryContainer.addArrangedSubview(toggle)
 
-        let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
         scroll.prepareForKeyboard()
-        let row = UIStackView()
-        row.spacing = 10
-        row.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(row)
-        for id in ThemeID.allCases {
-            let t = KeyboardTheme.resolve(id, dark: dark)
-            row.addArrangedSubview(Swatch(id: id, theme: t, selected: id == current, accent: theme.accent,
-                                          labelColor: theme.stripText) { [weak self] in self?.onSelect?(id) })
+        // Themes in rows that scroll sideways together, so all of them (and the current one) are easy to find.
+        let ids = ThemeID.allCases
+        let perRow = Int((Double(ids.count) / Double(max(rowCount, 1))).rounded(.up))
+        let swatchWidth = min(88, ((width - 20 - CGFloat(perRow - 1) * 10) / CGFloat(perRow)).rounded(.down))
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.alignment = .leading
+        grid.spacing = 8
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        for start in stride(from: 0, to: ids.count, by: perRow) {
+            let row = UIStackView()
+            row.spacing = 10
+            row.alignment = .top
+            for id in ids[start..<min(start + perRow, ids.count)] {
+                let t = KeyboardTheme.resolve(id, dark: dark)
+                let swatch = Swatch(id: id, theme: t, selected: id == current, accent: theme.accent,
+                                    labelColor: theme.stripText, width: swatchWidth) { [weak self] in self?.onSelect?(id) }
+                if id == current { selectedSwatch = swatch }
+                row.addArrangedSubview(swatch)
+            }
+            grid.addArrangedSubview(row)
         }
+        scroll.addSubview(grid)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -10),
-            row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
-            row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor, constant: -16),
+            grid.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 10),
+            grid.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -10),
+            grid.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            grid.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -8),
+            grid.heightAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor, constant: -16),
         ])
         let stack = UIStackView(arrangedSubviews: [header, scroll])
         stack.axis = .vertical
@@ -810,9 +838,19 @@ final class ThemePanel: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Bring the current theme into view the first time the panel is laid out.
+        guard !revealedSelection, scroll.bounds.width > 0, let swatch = selectedSwatch else { return }
+        revealedSelection = true
+        scroll.layoutIfNeeded()
+        scroll.scrollRectToVisible(swatch.convert(swatch.bounds, to: scroll).insetBy(dx: -10, dy: 0), animated: false)
+    }
+
     final class Swatch: UIControl {
         private let action: () -> Void
-        init(id: ThemeID, theme: KeyboardTheme, selected: Bool, accent: UIColor, labelColor: UIColor, action: @escaping () -> Void) {
+        init(id: ThemeID, theme: KeyboardTheme, selected: Bool, accent: UIColor, labelColor: UIColor,
+             width: CGFloat = 88, action: @escaping () -> Void) {
             self.action = action
             super.init(frame: .zero)
             let preview = UIView()
@@ -822,10 +860,12 @@ final class ThemePanel: UIView {
             preview.layer.borderWidth = selected ? 3 : 0.5
             preview.layer.borderColor = selected ? accent.cgColor : UIColor.separator.cgColor
             preview.isUserInteractionEnabled = false
-            // Three tiny key rows
+            // Three tiny key rows, scaled to the swatch width.
+            let keyW = (width - 16 - 3 * 4) / 4
             for r in 0..<3 {
                 for c in 0..<(r == 2 ? 3 : 4) {
-                    let k = UIView(frame: CGRect(x: 8 + CGFloat(c) * 18 + (r == 2 ? 9 : 0), y: 10 + CGFloat(r) * 18, width: 14, height: 13))
+                    let x = 8 + CGFloat(c) * (keyW + 4) + (r == 2 ? (keyW + 4) / 2 : 0)
+                    let k = UIView(frame: CGRect(x: x, y: 10 + CGFloat(r) * 18, width: keyW, height: 13))
                     k.backgroundColor = r == 2 && c == 2 ? theme.accent : theme.key
                     k.layer.cornerRadius = 3
                     preview.addSubview(k)
@@ -836,17 +876,20 @@ final class ThemePanel: UIView {
             label.font = .systemFont(ofSize: 11)
             label.textColor = labelColor
             label.textAlignment = .center
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.8
             let stack = UIStackView(arrangedSubviews: [preview, label])
             stack.axis = .vertical
             stack.spacing = 4
             stack.isUserInteractionEnabled = false
             stack.translatesAutoresizingMaskIntoConstraints = false
             addSubview(stack)
+            setContentHuggingPriority(.required, for: .vertical)
             NSLayoutConstraint.activate([
-                widthAnchor.constraint(equalToConstant: 88),
+                widthAnchor.constraint(equalToConstant: width),
                 preview.heightAnchor.constraint(equalToConstant: 72),
                 stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-                stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+                stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             ])
             accessibilityLabel = id.title
             accessibilityTraits = selected ? [.button, .selected] : .button

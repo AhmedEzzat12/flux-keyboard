@@ -10,6 +10,8 @@ final class KeyView: UIView {
     private let iconView = UIImageView()
     private var theme: KeyboardTheme
     private var showBorders: Bool
+    /// The label font before any compact-row shrinking.
+    private var baseFont: UIFont?
 
     var isHighlighted = false {
         didSet {
@@ -117,6 +119,7 @@ final class KeyView: UIView {
             let config = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
             iconView.image = UIImage(systemName: symbol, withConfiguration: config)
             label.isHidden = true
+            baseFont = nil
         } else {
             iconView.image = nil
             label.isHidden = false
@@ -126,6 +129,7 @@ final class KeyView: UIView {
             default: text = key.label ?? ""
             }
             label.text = text
+            defer { baseFont = label.font }
             var isCharacter = false
             if case .character = key.kind { isCharacter = text.count <= 2 }
             if case .space = key.kind {
@@ -191,8 +195,10 @@ final class KeyView: UIView {
         cap.frame = frame
         cap.layer.cornerRadius = min(theme.cornerRadius, frame.height / 2)
         label.frame = frame.insetBy(dx: 2, dy: 0)
-        if frame.height < 36, let font = label.font, font.pointSize > 20 {
-            label.font = font.withSize(20)   // compact number row
+        // Compact number row: smaller text. Always derived from the key's own font, so a short
+        // temporary layout (the keyboard animating in) can't leave the text small.
+        if let base = baseFont {
+            label.font = frame.height < 36 && base.pointSize > 20 ? base.withSize(20) : base
         }
         // Lowercase Latin letters sit slightly high in SF; nudge like the system keyboard.
         if key.isLetter, let c = key.character, c == c.lowercased(), c != c.uppercased() {
