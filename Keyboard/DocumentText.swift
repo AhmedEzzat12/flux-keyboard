@@ -72,6 +72,30 @@ enum DocumentText {
         await moveToEnd(proxy)
     }
 
+    /// Highlights all text in the field as marked text so the host app shows it selected,
+    /// and returns the selected text.
+    static func selectAll(_ proxy: UITextDocumentProxy) async -> String {
+        if let selected = proxy.selectedText, !selected.isEmpty {
+            proxy.adjustTextPosition(byCharacterOffset: offset(of: selected))
+            try? await Task.sleep(nanoseconds: settle)
+        }
+        await moveToEnd(proxy)
+        var collected = ""
+        for _ in 0..<200 {
+            let before = proxy.documentContextBeforeInput ?? ""
+            if before.isEmpty { break }
+            collected = before + collected
+            let chars = before.count
+            for _ in 0..<chars { proxy.deleteBackward() }
+            if chars < 200 { break }
+            try? await Task.sleep(nanoseconds: settle)
+        }
+        if !collected.isEmpty {
+            proxy.setMarkedText(collected, selectedRange: NSRange(location: 0, length: offset(of: collected)))
+        }
+        return collected
+    }
+
     /// `adjustTextPosition` counts UTF-16 units, not grapheme clusters (emoji count as 2+).
     static func offset(of text: String) -> Int { text.utf16.count }
 }

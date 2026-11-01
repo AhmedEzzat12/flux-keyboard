@@ -52,6 +52,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var proofreadJob: Task<Void, Never>?
     private var editJob: Task<Void, Never>?
     private var allSelected = false
+    private var markedAllText: String?
     private var proofreadResult: ProofreadResult?
     private var proofreadIsSelection = false
     private var proofreadScopeTitle = "all text"
@@ -180,6 +181,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        clearMarkedSelection(delete: false)
         // Once the paste chip was shown and the keyboard is closed without using it, don't keep offering it.
         if strip.clipChip != nil, let shownAt = clipChipDate, Date().timeIntervalSince(shownAt) > 0.5 {
             clearClipChip(markUsed: true)
@@ -464,6 +466,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if strip.clipChip != nil, mode == .keys {
             switch event {
             case .insert, .space, .delete, .deleteWord, .deleteWords, .returnKey, .glide: clearClipChip(markUsed: true)
+            default: break
+            }
+        }
+        if markedAllText != nil, mode == .keys {
+            switch event {
+            case .insert, .space, .returnKey, .glide:
+                clearMarkedSelection(delete: true)
+            case .delete, .deleteWord, .deleteWords:
+                clearMarkedSelection(delete: true)
+                updateSuggestions()
+                return
+            case .cursorBegan:
+                clearMarkedSelection(delete: false)
             default: break
             }
         }
@@ -1063,7 +1078,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if newMode != .compose { composeJob?.cancel() }
         if newMode != .textEdit {
             editJob?.cancel()
-            allSelected = false
+            if newMode != .keys && newMode != .emoji && newMode != .emojiSearch && newMode != .clipboard {
+                clearMarkedSelection(delete: false)
+            }
         }
         panel?.removeFromSuperview()
         panel = nil
@@ -1121,6 +1138,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             panel = p
         case .textEdit:
             let p = TextEditPanel(theme: theme)
+            if allSelected { p.setAllSelected(true) }
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onAction = { [weak self] a in self?.edit(a) }
             panel = p
@@ -1338,6 +1356,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     /// Text inserted from a panel ends any glide / auto-space state from the keys.
     private func insertFromPanel(_ text: String, emoji: Bool) {
+        if markedAllText != nil { clearMarkedSelection(delete: true) }
         proxy.insertText(text)
         if emoji { EmojiPanel.recordRecent(text) }
         lastGlide = nil
@@ -1410,56 +1429,82 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         (panel as? TextEditPanel)?.setAllSelected(selected)
     }
 
+    private func clearMarkedSelection(delete: Bool) {
+        guard markedAllText != nil else {
+            if allSelected { setAllSelected(false) }
+            return
+        }
+        markedAllText = nil
+        setAllSelected(false)
+        if delete {
+            proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+        }
+        proxy.unmarkText()
+    }
+
     private func edit(_ action: EditAction) {
         switch action {
         case .selectAll:
             if allSelected {
-                setAllSelected(false)
+                clearMarkedSelection(delete: false)
                 return
             }
             let hasText = !before.isEmpty || !(proxy.documentContextAfterInput ?? "").isEmpty || !(proxy.selectedText ?? "").isEmpty
             guard hasText else { flash("Nothing to select"); return }
-            setAllSelected(true)
+            editJob?.cancel()
+            editJob = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let text = await DocumentText.selectAll(self.proxy)
+                guard !Task.isCancelled, !text.isEmpty else {
+                    self.flash("Nothing to select")
+                    return
+                }
+                self.markedAllText = text
+                self.setAllSelected(true)
+            }
         case .left:
-            setAllSelected(false)
+            if let text = markedAllText {
+                clearMarkedSelection(delete: false)
+                proxy.adjustTextPosition(byCharacterOffset: -DocumentText.offset(of: text))
+                return
+            }
             proxy.adjustTextPosition(byCharacterOffset: -1)
         case .right:
-            setAllSelected(false)
+            if markedAllText != nil {
+                clearMarkedSelection(delete: false)
+                return
+            }
             proxy.adjustTextPosition(byCharacterOffset: 1)
         case .wordLeft:
-            setAllSelected(false)
+            clearMarkedSelection(delete: false)
             proxy.adjustTextPosition(byCharacterOffset: -wordDeleteLength(in: before))
         case .wordRight:
-            setAllSelected(false)
+            clearMarkedSelection(delete: false)
             let after = proxy.documentContextAfterInput ?? ""
             proxy.adjustTextPosition(byCharacterOffset: wordDeleteLength(in: String(after.reversed())))
         case .lineStart:
-            setAllSelected(false)
+            if let text = markedAllText {
+                clearMarkedSelection(delete: false)
+                proxy.adjustTextPosition(byCharacterOffset: -DocumentText.offset(of: text))
+                return
+            }
             let line = before.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
             proxy.adjustTextPosition(byCharacterOffset: -line.count)
         case .lineEnd:
-            setAllSelected(false)
+            if markedAllText != nil {
+                clearMarkedSelection(delete: false)
+                return
+            }
             let after = proxy.documentContextAfterInput ?? ""
             let line = after.split(separator: "\n", omittingEmptySubsequences: false).first ?? ""
             proxy.adjustTextPosition(byCharacterOffset: line.count)
         case .copy, .cut:
-            if allSelected {
+            if let text = markedAllText {
                 guard hasFullAccess else { flash("Copy needs Full Access"); return }
-                setAllSelected(false)
-                editJob?.cancel()
-                editJob = Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    let snapshot = await DocumentText.readAll(self.proxy)
-                    guard !Task.isCancelled, !snapshot.text.isEmpty else { return }
-                    self.copyToSystem(snapshot.text)
-                    if action == .cut {
-                        await DocumentText.replaceAll(self.proxy, original: snapshot.text, corrected: "")
-                        self.flash("Cut all text")
-                    } else {
-                        self.flash("Copied all text")
-                    }
-                    self.updateSuggestions()
-                }
+                copyToSystem(text)
+                clearMarkedSelection(delete: action == .cut)
+                flash(action == .cut ? "Cut all text" : "Copied all text")
+                updateSuggestions()
                 return
             }
             guard let selected = proxy.selectedText, !selected.isEmpty else {
@@ -1469,38 +1514,27 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             copyToSystem(selected)
             if action == .cut { proxy.deleteBackward() }
         case .paste:
-            if allSelected {
+            if markedAllText != nil {
                 guard hasFullAccess else { flash("Paste needs Full Access"); return }
                 let board = UIPasteboard.general
                 let count = board.changeCount
                 guard let text = clipText(board, count: count) ?? ClipboardStore.readText(board) else { return }
                 rememberClipText(text, count: board.changeCount)
+                markedAllText = nil
                 setAllSelected(false)
-                editJob?.cancel()
-                editJob = Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    let snapshot = await DocumentText.readAll(self.proxy)
-                    guard !Task.isCancelled else { return }
-                    await DocumentText.replaceAll(self.proxy, original: snapshot.text, corrected: text)
-                    if self.settings.clipboard { ClipboardStore.captureIfChanged() }
-                    self.clearClipChip()
-                    self.updateSuggestions()
-                }
+                proxy.setMarkedText(text, selectedRange: NSRange(location: DocumentText.offset(of: text), length: 0))
+                proxy.unmarkText()
+                if settings.clipboard { ClipboardStore.captureIfChanged() }
+                clearClipChip()
+                updateSuggestions()
                 return
             }
             pasteFromSystem()
         case .delete, .deleteWord:
-            if allSelected {
-                setAllSelected(false)
-                editJob?.cancel()
-                editJob = Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    let snapshot = await DocumentText.readAll(self.proxy)
-                    guard !Task.isCancelled, !snapshot.text.isEmpty else { return }
-                    await DocumentText.replaceAll(self.proxy, original: snapshot.text, corrected: "")
-                    self.flash("Deleted all text")
-                    self.updateSuggestions()
-                }
+            if markedAllText != nil {
+                clearMarkedSelection(delete: true)
+                flash("Deleted all text")
+                updateSuggestions()
                 return
             }
             if action == .delete {
