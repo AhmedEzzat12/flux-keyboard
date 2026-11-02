@@ -6,8 +6,10 @@ final class PanelHeader: UIView {
     let backButton = UIButton(type: .system)
     let titleLabel = UILabel()
     let accessoryContainer = UIStackView()
+    private let onBack: () -> Void
 
     init(title: String, theme: KeyboardTheme, onBack: @escaping () -> Void) {
+        self.onBack = onBack
         super.init(frame: .zero)
         var back = Glass.button()
         back.image = Glass.symbol("chevron.backward", size: 15, weight: .semibold)
@@ -41,6 +43,12 @@ final class PanelHeader: UIView {
     /// the full height of the header. The button alone (36 pt, inset from the edge) was easy to miss.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard bounds.contains(point), !backButton.isHidden, backButton.isEnabled else { return super.hitTest(point, with: event) }
+        // The header handles these touches itself: a button only fires when the finger lifts near it.
+        return point.x <= backEdge ? self : super.hitTest(point, with: event)
+    }
+
+    /// Right end of the Back area.
+    private var backEdge: CGFloat {
         let title = titleLabel.convert(titleLabel.bounds, to: self)
         var backEdge = max(backButton.convert(backButton.bounds, to: self).maxX, title.maxX) + 8
         // Never into the controls on the right, and at most about half the width.
@@ -48,7 +56,21 @@ final class PanelHeader: UIView {
             backEdge = min(backEdge, accessoryContainer.convert(accessoryContainer.bounds, to: self).minX - 8)
         }
         backEdge = min(backEdge, bounds.width * 0.5)
-        return point.x <= backEdge ? backButton : super.hitTest(point, with: event)
+        return backEdge
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let p = touches.first?.location(in: self), p.x <= backEdge { backButton.alpha = 0.5 }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        backButton.alpha = 1
+        guard let p = touches.first?.location(in: self) else { return }
+        if p.x <= backEdge + 20, p.y >= -20, p.y <= bounds.height + 20 { onBack() }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        backButton.alpha = 1
     }
 
     required init?(coder: NSCoder) { fatalError() }

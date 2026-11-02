@@ -355,7 +355,35 @@ final class SuggestionStrip: UIView {
     }
 
     @objc private func menuHeld(_ g: UILongPressGestureRecognizer) {
-        if g.state == .began { onMenuLongPress?() }
+        guard g.state == .began else { return }
+        // With the Tools menu open this is the Back button: a slightly long press still just goes back.
+        if menuExpanded { onMenu?() } else { onMenuLongPress?() }
+    }
+
+    /// While the Tools menu is open, the whole bar is its header: a tap anywhere on it goes back
+    /// (except the hide-keyboard button), not just on the small ‹ in the corner. The bar handles these
+    /// touches itself: a button only fires when the finger lifts near it.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if menuExpanded, bounds.contains(point), !(point.x >= dismissButton.frame.minX && !dismissButton.isHidden) {
+            return self
+        }
+        return super.hitTest(point, with: event)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard menuExpanded else { return super.touchesBegan(touches, with: event) }
+        menuButton.alpha = 0.4   // Same pressed look as the ‹ button.
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard menuExpanded else { return super.touchesEnded(touches, with: event) }
+        menuButton.alpha = 1
+        if let t = touches.first, bounds.insetBy(dx: 0, dy: -20).contains(t.location(in: self)) { onMenu?() }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        menuButton.alpha = 1
+        super.touchesCancelled(touches, with: event)
     }
 
     @objc private func longPressed(_ g: UILongPressGestureRecognizer) {
