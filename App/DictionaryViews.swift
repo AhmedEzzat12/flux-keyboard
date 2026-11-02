@@ -211,12 +211,8 @@ struct ClipboardSettingsView: View {
                     }
                     ForEach(items) { item in
                         HStack(spacing: 12) {
-                            if item.isImage, let image = ClipboardStore.image(for: item) {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 56, height: 56)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            if item.isImage {
+                                ClipThumbnail(item: item)
                             } else {
                                 Text(item.text).lineLimit(2)
                             }
@@ -359,5 +355,28 @@ private struct SearchWhenNeeded: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled { content.searchable(text: $text) } else { content }
+    }
+}
+
+/// A clipboard image as a small thumbnail, read off the main thread (full images are up to 1200 px).
+private struct ClipThumbnail: View {
+    let item: ClipboardItem
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Color.secondary.opacity(0.15)
+            }
+        }
+        .frame(width: 56, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .task(id: item.id) {
+            image = ClipboardStore.cachedThumbnail(for: item)
+            guard image == nil else { return }
+            ClipboardStore.loadThumbnail(for: item, maxSide: 168) { image = $0 }
+        }
     }
 }

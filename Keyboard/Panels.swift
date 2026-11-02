@@ -579,9 +579,19 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
             ])
         }
         required init?(coder: NSCoder) { fatalError() }
+        private var shownImageFile: String?
+
         func configure(_ item: ClipboardItem, theme: KeyboardTheme, menu: UIMenu) {
             label.text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            thumbnail.image = item.isImage ? ClipboardStore.image(for: item) : nil
+            // Cells are reused while scrolling; only apply a thumbnail if this cell still shows that item.
+            shownImageFile = item.imageFile
+            thumbnail.image = item.isImage ? ClipboardStore.cachedThumbnail(for: item) : nil
+            if item.isImage, thumbnail.image == nil {
+                ClipboardStore.loadThumbnail(for: item) { [weak self] image in
+                    guard let self, self.shownImageFile == item.imageFile else { return }
+                    self.thumbnail.image = image
+                }
+            }
             thumbnail.isHidden = !item.isImage
             label.isHidden = item.isImage
             label.textColor = theme.keyText

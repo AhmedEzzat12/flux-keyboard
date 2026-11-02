@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 /// A word the user added in the app, optionally with a shortcut ("omw" -> "On my way!").
@@ -98,6 +99,41 @@ enum ClipboardStore {
         var items = load()
         items.insert(ClipboardItem(text: "", imageFile: name), at: 0)
         save(items)
+    }
+
+    /// Small, decoded thumbnails for the clipboard lists, so a few dozen images don't cost tens of MB
+    /// (keyboards are killed by iOS above a modest memory limit).
+    private static let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 60
+        return cache
+    }()
+
+    static func cachedThumbnail(for item: ClipboardItem) -> UIImage? {
+        guard let file = item.imageFile else { return nil }
+        return thumbnails.object(forKey: file as NSString)
+    }
+
+    /// Reads and shrinks the image off the main thread, then calls back on the main thread.
+    static func loadThumbnail(for item: ClipboardItem, maxSide: CGFloat = 240, completion: @escaping (UIImage?) -> Void) {
+        guard let file = item.imageFile else { completion(nil); return }
+        if let cached = thumbnails.object(forKey: file as NSString) { completion(cached); return }
+        let url = imagesURL.appendingPathComponent(file)
+        DispatchQueue.global(qos: .userInitiated).async {
+            // ImageIO builds the thumbnail straight from the file, without decoding the full image.
+            var thumb: UIImage?
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                   kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceCreateThumbnailWithTransform: true,
+                   kCGImageSourceShouldCacheImmediately: true,
+                   kCGImageSourceThumbnailMaxPixelSize: maxSide,
+               ] as CFDictionary) {
+                thumb = UIImage(cgImage: cg)
+                thumbnails.setObject(thumb!, forKey: file as NSString)
+            }
+            DispatchQueue.main.async { completion(thumb) }
+        }
     }
 
     static func image(for item: ClipboardItem) -> UIImage? {

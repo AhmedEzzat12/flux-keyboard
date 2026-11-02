@@ -1,6 +1,6 @@
 import UIKit
 
-struct StripSuggestion {
+struct StripSuggestion: Equatable {
     var text: String
     var isPrimary = false
     var isEmoji = false
@@ -70,6 +70,12 @@ final class SuggestionStrip: UIView {
     var showsFullAccessChip = false
     private(set) var lastConfirmWord: String?
     private var lastKind = ""
+    /// What the bar shows right now, to skip redrawing identical content (most key presses re-send it).
+    private var lastSignature = ""
+    /// Reused for every word suggestion instead of building new buttons on each key press.
+    private var suggestionButtons: [UIButton] = []
+    private var suggestionSeparators: [UIView] = []
+    private var shownSuggestionCount = 0
     var menuExpanded = false { didSet { updateMenuIcon() } }
 
     init(theme: KeyboardTheme) {
@@ -98,6 +104,11 @@ final class SuggestionStrip: UIView {
 
     func apply(theme: KeyboardTheme) {
         self.theme = theme
+        // Colors are baked into the shown buttons; rebuild them next time.
+        lastSignature = ""
+        suggestionButtons = []
+        suggestionSeparators = []
+        shownSuggestionCount = 0
         menuButton.tintColor = iconColor
         dismissButton.tintColor = iconColor
     }
@@ -117,12 +128,33 @@ final class SuggestionStrip: UIView {
 
     func show(_ value: StripContent) {
         let kind: String
+        let signature: String
         switch value {
-        case .toolbar: kind = "toolbar"
-        case .suggestions: kind = "suggestions"
-        case .message: kind = "message"
-        case .confirmRemove: kind = "confirm"
+        case .toolbar:
+            kind = "toolbar"
+            signature = "toolbar|\(String(describing: clipChip))|\(showsFullAccessChip)"
+        case .suggestions(let items):
+            kind = "suggestions"
+            signature = "suggestions|" + items.prefix(3).map { "\($0.text)\($0.isPrimary)\($0.isEmoji)\($0.isVerbatim)" }.joined(separator: "|")
+        case .message(let text):
+            kind = "message"; signature = "message|" + text
+        case .confirmRemove(let word):
+            kind = "confirm"; signature = "confirm|" + word
         }
+        if case .suggestions(let items) = value {
+            current = items
+            if signature == lastSignature { return }
+            // Same number of words as already shown: just change their text.
+            if kind == lastKind, items.prefix(3).count == shownSuggestionCount {
+                for (i, item) in items.prefix(3).enumerated() { configure(suggestionButtons[i], with: item) }
+                lastSignature = signature
+                return
+            }
+        } else if signature == lastSignature {
+            return
+        }
+        lastSignature = signature
+        shownSuggestionCount = 0
         if kind != lastKind, Motion.enabled, window != nil {
             let fade = CATransition()
             fade.type = .fade
@@ -164,17 +196,23 @@ final class SuggestionStrip: UIView {
         case .suggestions(let items):
             current = items
             content.distribution = .fill
+            let shown = Array(items.prefix(3))
+            while suggestionButtons.count < 3 { suggestionButtons.append(makeSuggestionButton(index: suggestionButtons.count)) }
+            while suggestionSeparators.count < 2 { suggestionSeparators.append(separator()) }
             var buttons: [UIButton] = []
-            for (i, item) in items.prefix(3).enumerated() {
-                if i > 0 { content.addArrangedSubview(separator()) }
-                let b = suggestionButton(item)
+            for (i, item) in shown.enumerated() {
+                if i > 0 { content.addArrangedSubview(suggestionSeparators[i - 1]) }
+                let b = suggestionButtons[i]
+                configure(b, with: item)
                 buttons.append(b)
                 content.addArrangedSubview(b)
             }
+            // Removing the views from the bar dropped their old constraints; add them again.
             for b in buttons {
                 b.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true
                 if b !== buttons[0] { b.widthAnchor.constraint(equalTo: buttons[0].widthAnchor).isActive = true }
             }
+            shownSuggestionCount = shown.count
         case .message(let text):
             content.distribution = .fill
             let l = UILabel()
@@ -287,21 +325,30 @@ final class SuggestionStrip: UIView {
         return line
     }
 
-    private func suggestionButton(_ item: StripSuggestion) -> UIButton {
+    /// A suggestion slot (0–2); what it inserts is read from `current` when tapped.
+    private func makeSuggestionButton(index: Int) -> UIButton {
         let b = UIButton(type: .custom)
-        let title = item.isVerbatim ? "“\(item.text)”" : item.text
-        b.setTitle(title, for: .normal)
         b.setTitleColor(theme.stripText, for: .normal)
         b.setTitleColor(theme.stripText.withAlphaComponent(0.35), for: .highlighted)
-        let weight: UIFont.Weight = item.isPrimary ? (theme.isNative ? .medium : .semibold) : .regular
-        b.titleLabel?.font = item.isEmoji ? .systemFont(ofSize: 24) : .systemFont(ofSize: 17, weight: weight)
         b.titleLabel?.adjustsFontSizeToFitWidth = true
         b.titleLabel?.minimumScaleFactor = 0.6
         b.titleLabel?.lineBreakMode = .byClipping
-        b.addAction(UIAction { [weak self] _ in self?.onSuggestion?(item) }, for: .touchUpInside)
+        b.addAction(UIAction { [weak self] _ in
+            guard let self, self.current.indices.contains(index) else { return }
+            self.onSuggestion?(self.current[index])
+        }, for: .touchUpInside)
         b.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))
-        b.accessibilityLabel = item.text
         return b
+    }
+
+    private func configure(_ b: UIButton, with item: StripSuggestion) {
+        UIView.performWithoutAnimation {
+            b.setTitle(item.isVerbatim ? "“\(item.text)”" : item.text, for: .normal)
+            b.layoutIfNeeded()
+        }
+        let weight: UIFont.Weight = item.isPrimary ? (theme.isNative ? .medium : .semibold) : .regular
+        b.titleLabel?.font = item.isEmoji ? .systemFont(ofSize: 24) : .systemFont(ofSize: 17, weight: weight)
+        b.accessibilityLabel = item.text
     }
 
     @objc private func menuHeld(_ g: UILongPressGestureRecognizer) {
