@@ -282,11 +282,12 @@ final class ComposePanel: UIView {
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            backButton.widthAnchor.constraint(equalToConstant: 40),
-            header.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            header.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            backButton.widthAnchor.constraint(equalToConstant: 44),
+            backButton.heightAnchor.constraint(equalToConstant: 44),
+            header.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            header.leadingAnchor.constraint(equalTo: leadingAnchor),
             header.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            header.heightAnchor.constraint(equalToConstant: 40),
+            header.heightAnchor.constraint(equalToConstant: 44),
             textView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
             textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             textView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),

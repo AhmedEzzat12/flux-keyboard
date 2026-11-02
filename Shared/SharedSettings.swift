@@ -43,6 +43,10 @@ enum SettingKey {
     static let cursorGesture = "cursorGesture"
     static let layout = "layout"
     static let heightScale = "heightScale"
+    /// Size of the letters and icons on the keys, relative to the default.
+    static let keyTextScale = "keyTextScale"
+    /// Width of each key inside its slot (1 = default gaps; larger = narrower gaps).
+    static let keyWidthScale = "keyWidthScale"
     static let oneHanded = "oneHanded"
     static let learnWords = "learnWords"
     static let clipboard = "clipboard"
@@ -63,6 +67,21 @@ enum SettingKey {
     /// When the user last deleted all clipboard items, and whether pinned ones were kept.
     static let clipboardResetAt = "clipboardResetAt"
     static let clipboardResetKeepsPinned = "clipboardResetKeepsPinned"
+}
+
+/// Allowed key size adjustments (1 = default), shared by the app's sliders and the keyboard.
+enum KeySize {
+    static let heightRange: ClosedRange<Double> = 0.75...1.4
+    static let textRange: ClosedRange<Double> = 0.8...1.35
+    static let widthRange: ClosedRange<Double> = 0.8...1.15
+
+    /// Horizontal gap on each side of a key cap. The touch area is always the full slot; only the
+    /// drawn key gets wider or narrower.
+    static func horizontalInset(slotWidth: CGFloat, widthScale: Double) -> CGFloat {
+        let base: CGFloat = slotWidth < 30 ? 2.75 : 3.25
+        let cap = (slotWidth - base * 2) * CGFloat(widthScale)
+        return max(0.75, (slotWidth - cap) / 2)
+    }
 }
 
 enum NumberRowSize: String, CaseIterable, Identifiable {
@@ -132,6 +151,8 @@ struct KeyboardSettings: Equatable {
     var cursorGesture: Bool
     var layout: KeyboardLayoutID
     var heightScale: Double
+    var keyTextScale: Double
+    var keyWidthScale: Double
     var oneHanded: OneHandedMode
     var learnWords: Bool
     var clipboard: Bool
@@ -167,6 +188,8 @@ struct KeyboardSettings: Equatable {
         SettingKey.cursorGesture: true,
         SettingKey.layout: KeyboardLayoutID.qwerty.rawValue,
         SettingKey.heightScale: 1.0,
+        SettingKey.keyTextScale: 1.0,
+        SettingKey.keyWidthScale: 1.0,
         SettingKey.oneHanded: OneHandedMode.off.rawValue,
         SettingKey.learnWords: true,
         SettingKey.clipboard: true,
@@ -210,7 +233,12 @@ struct KeyboardSettings: Equatable {
             deleteGesture: d.bool(forKey: SettingKey.deleteGesture),
             cursorGesture: d.bool(forKey: SettingKey.cursorGesture),
             layout: KeyboardLayoutID(rawValue: d.string(forKey: SettingKey.layout) ?? "") ?? .qwerty,
-            heightScale: min(max(d.double(forKey: SettingKey.heightScale), 0.8), 1.25),
+            heightScale: min(max(d.double(forKey: SettingKey.heightScale), KeySize.heightRange.lowerBound),
+                             KeySize.heightRange.upperBound),
+            keyTextScale: min(max(d.double(forKey: SettingKey.keyTextScale), KeySize.textRange.lowerBound),
+                              KeySize.textRange.upperBound),
+            keyWidthScale: min(max(d.double(forKey: SettingKey.keyWidthScale), KeySize.widthRange.lowerBound),
+                               KeySize.widthRange.upperBound),
             oneHanded: OneHandedMode(rawValue: d.string(forKey: SettingKey.oneHanded) ?? "") ?? .off,
             learnWords: d.bool(forKey: SettingKey.learnWords),
             clipboard: d.bool(forKey: SettingKey.clipboard),

@@ -120,8 +120,11 @@ final class SuggestionStrip: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let h = bounds.height
-        menuButton.frame = CGRect(x: 6, y: 0, width: 42, height: h)
-        dismissButton.frame = CGRect(x: bounds.width - 46, y: 0, width: 42, height: h)
+        // Edge buttons reach the screen edge so a tap at the very side still counts (icons stay where they were).
+        menuButton.frame = CGRect(x: 0, y: 0, width: 50, height: h)
+        menuButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 2)
+        dismissButton.frame = CGRect(x: bounds.width - 50, y: 0, width: 50, height: h)
+        dismissButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 6)
         let right = dismissButton.isHidden ? bounds.width - 6 : dismissButton.frame.minX
         content.frame = CGRect(x: menuButton.frame.maxX, y: 0, width: right - menuButton.frame.maxX, height: h)
     }

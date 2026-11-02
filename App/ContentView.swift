@@ -371,6 +371,8 @@ struct PreferencesView: View {
     @AppStorage(SettingKey.hapticStrength, store: AppGroup.defaults) private var hapticStrength = 0
     @AppStorage(SettingKey.longPressDelay, store: AppGroup.defaults) private var longPressDelay = 0.3
     @AppStorage(SettingKey.heightScale, store: AppGroup.defaults) private var heightScale = 1.0
+    @AppStorage(SettingKey.keyTextScale, store: AppGroup.defaults) private var keyTextScale = 1.0
+    @AppStorage(SettingKey.keyWidthScale, store: AppGroup.defaults) private var keyWidthScale = 1.0
     @AppStorage(SettingKey.layout, store: AppGroup.defaults) private var layout = KeyboardLayoutID.qwerty.rawValue
     @AppStorage(SettingKey.oneHanded, store: AppGroup.defaults) private var oneHanded = OneHandedMode.off.rawValue
 
@@ -392,24 +394,59 @@ struct PreferencesView: View {
             }
 
             Section {
-                LabeledContent("Keyboard height") {
+                KeySizePreview(heightScale: heightScale, widthScale: keyWidthScale, textScale: keyTextScale)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                LabeledContent("Key height") {
                     Text(heightScale, format: .percent.precision(.fractionLength(0)))
                         .monospacedDigit()
                 }
-                Slider(value: $heightScale, in: 0.8...1.25, step: 0.05) {
-                    Text("Keyboard height")
+                Slider(value: $heightScale, in: KeySize.heightRange, step: 0.05) {
+                    Text("Key height")
                 } minimumValueLabel: {
                     Image(systemName: "rectangle.compress.vertical")
                 } maximumValueLabel: {
                     Image(systemName: "rectangle.expand.vertical")
                 }
+                LabeledContent("Key width") {
+                    Text(keyWidthScale, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+                Slider(value: $keyWidthScale, in: KeySize.widthRange, step: 0.05) {
+                    Text("Key width")
+                } minimumValueLabel: {
+                    Image(systemName: "rectangle.compress.vertical").rotationEffect(.degrees(90))
+                } maximumValueLabel: {
+                    Image(systemName: "rectangle.expand.vertical").rotationEffect(.degrees(90))
+                }
+                LabeledContent("Key text size") {
+                    Text(keyTextScale, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+                Slider(value: $keyTextScale, in: KeySize.textRange, step: 0.05) {
+                    Text("Key text size")
+                } minimumValueLabel: {
+                    Image(systemName: "textformat.size.smaller")
+                } maximumValueLabel: {
+                    Image(systemName: "textformat.size.larger")
+                }
+                Button("Reset to Default Size", systemImage: "arrow.counterclockwise") {
+                    withAnimation {
+                        heightScale = 1.0
+                        keyWidthScale = 1.0
+                        keyTextScale = 1.0
+                    }
+                }
+                .disabled([heightScale, keyWidthScale, keyTextScale].allSatisfy { abs($0 - 1) < 0.001 })
                 Picker("One-handed mode", selection: $oneHanded) {
                     Text("Off").tag(OneHandedMode.off.rawValue)
                     Text("Left").tag(OneHandedMode.left.rawValue)
                     Text("Right").tag(OneHandedMode.right.rawValue)
                 }
             } header: {
-                Text("Size")
+                Text("Key size")
+            } footer: {
+                Text("The preview follows the sliders. If the keyboard is open, it updates within a second.")
             }
 
             Section {
@@ -441,6 +478,102 @@ struct PreferencesView: View {
             }
         }
         .navigationTitle("Preferences")
+    }
+}
+
+/// The keyboard drawn at the chosen size (same row height, key gaps and text sizes as the real one),
+/// so the sliders show their effect while dragging.
+private struct KeySizePreview: View {
+    let heightScale: Double
+    let widthScale: Double
+    let textScale: Double
+    @Environment(\.colorScheme) private var scheme
+
+    private var rowHeight: CGFloat { (54 * heightScale).rounded() }
+    private let stripHeight: CGFloat = 46
+    private var totalHeight: CGFloat { stripHeight + rowHeight * 4 + 4 }
+
+    private struct PKey: Identifiable {
+        let id = UUID()
+        var label: String = ""
+        var symbol: String? = nil
+        var width: CGFloat = 1
+        var special = false
+        var accent = false
+    }
+
+    private var rows: [[PKey]] {
+        let letters = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { $0.map { PKey(label: String($0)) } }
+        return [
+            letters[0],
+            letters[1],
+            [PKey(symbol: "shift", width: 1.5, special: true)] + letters[2] + [PKey(symbol: "delete.left", width: 1.5, special: true)],
+            [PKey(label: "123", width: 1.5, special: true), PKey(label: "ع", special: true),
+             PKey(symbol: "face.smiling", special: true), PKey(label: "space", width: 4, special: false),
+             PKey(label: ".", special: true), PKey(symbol: "return.left", width: 1.5, special: true, accent: true)],
+        ]
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let area = geo.size.width - 6.5
+            VStack(spacing: 0) {
+                HStack(spacing: 22) {
+                    ForEach(["square.grid.2x2", "square.and.pencil", "text.badge.checkmark", "face.smiling", "list.clipboard"], id: \.self) {
+                        Image(systemName: $0)
+                    }
+                    Spacer()
+                    Image(systemName: "keyboard.chevron.compact.down")
+                }
+                .font(.system(size: 17))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .frame(height: stripHeight)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    let units = max(row.reduce(0) { $0 + $1.width }, 10)
+                    HStack(spacing: 0) {
+                        ForEach(row) { key in keyView(key, width: area / units * key.width) }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 3.25)
+        }
+        .frame(height: totalHeight)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityHidden(true)
+        .animation(.snappy(duration: 0.18), value: heightScale)
+        .animation(.snappy(duration: 0.18), value: textScale)
+        .animation(.snappy(duration: 0.18), value: widthScale)
+    }
+
+    private func keyView(_ key: PKey, width: CGFloat) -> some View {
+        let v: CGFloat = rowHeight > 48 ? 5.5 : 4
+        let capHeight = rowHeight - v * 2
+        let fill: Color = key.accent ? .accentColor
+            : key.special ? Color(.systemGray3) : (scheme == .dark ? Color(white: 0.42) : .white)
+        let isLetter = key.symbol == nil && key.label.count == 1 && key.label != "."
+        let base: CGFloat = key.symbol != nil ? 19 : (isLetter ? 25.5 : 16.5)
+        let size = min(base * textScale, capHeight * 0.82)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                .fill(fill)
+                .shadow(color: .black.opacity(key.special ? 0 : 0.15), radius: 0, x: 0, y: 1)
+            Group {
+                if let symbol = key.symbol {
+                    Image(systemName: symbol).font(.system(size: size))
+                } else {
+                    Text(key.label).font(.system(size: size))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(.horizontal, 2)
+                }
+            }
+            .foregroundStyle(key.accent ? Color.white : Color.primary)
+        }
+        .padding(.horizontal, KeySize.horizontalInset(slotWidth: width, widthScale: widthScale))
+        .padding(.vertical, v)
+        .frame(width: width, height: rowHeight)
     }
 }
 

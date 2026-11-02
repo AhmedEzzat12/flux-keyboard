@@ -10,6 +10,10 @@ final class KeyView: UIView {
     private let iconView = UIImageView()
     private var theme: KeyboardTheme
     private var showBorders: Bool
+    /// The user's key text size (1 = default).
+    private var textScale: CGFloat = 1
+    /// The user's key width (1 = default gaps between keys).
+    private var widthScale: Double = 1
     /// The label font before any compact-row shrinking.
     private var baseFont: UIFont?
 
@@ -47,10 +51,12 @@ final class KeyView: UIView {
         layer.add(animation, forKey: "press")
     }
 
-    init(key: Key, theme: KeyboardTheme, showBorders: Bool) {
+    init(key: Key, theme: KeyboardTheme, showBorders: Bool, textScale: CGFloat = 1, widthScale: Double = 1) {
         self.key = key
         self.theme = theme
         self.showBorders = showBorders
+        self.textScale = textScale
+        self.widthScale = widthScale
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         cap.layer.cornerCurve = .continuous
@@ -83,10 +89,12 @@ final class KeyView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Reuses this view for another key in the same spot (e.g. shift changing the letters).
-    func configure(key: Key, theme: KeyboardTheme, showBorders: Bool) {
+    func configure(key: Key, theme: KeyboardTheme, showBorders: Bool, textScale: CGFloat = 1, widthScale: Double = 1) {
         self.key = key
         self.theme = theme
         self.showBorders = showBorders
+        self.textScale = textScale
+        self.widthScale = widthScale
         isHighlighted = false
         configureContent()
         applyColors()
@@ -115,7 +123,7 @@ final class KeyView: UIView {
 
     private func configureContent() {
         if let symbol = key.symbol {
-            let size: CGFloat = key.kind == .emoji ? 21 : 19
+            let size: CGFloat = (key.kind == .emoji ? 21 : 19) * textScale
             let config = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
             iconView.image = UIImage(systemName: symbol, withConfiguration: config)
             label.isHidden = true
@@ -133,16 +141,16 @@ final class KeyView: UIView {
             var isCharacter = false
             if case .character = key.kind { isCharacter = text.count <= 2 }
             if case .space = key.kind {
-                label.font = .systemFont(ofSize: 16, weight: .regular)
+                label.font = .systemFont(ofSize: (16) * textScale, weight: .regular)
             } else if key.width >= 2.5, case .character = key.kind {
-                label.font = .systemFont(ofSize: 27, weight: .regular)      // Number pad digits
+                label.font = .systemFont(ofSize: (27) * textScale, weight: .regular)      // Number pad digits
             } else if isArabicGlyph && text.count <= 2 {
-                label.font = .systemFont(ofSize: 25, weight: .regular)
+                label.font = .systemFont(ofSize: (25) * textScale, weight: .regular)
             } else if isCharacter {
                 let lower = text == text.lowercased() && text != text.uppercased()
-                label.font = .systemFont(ofSize: lower ? 25.5 : 23.5, weight: .regular)
+                label.font = .systemFont(ofSize: (lower ? 25.5 : 23.5) * textScale, weight: .regular)
             } else {
-                label.font = .systemFont(ofSize: 16.5, weight: .regular)
+                label.font = .systemFont(ofSize: (16.5) * textScale, weight: .regular)
             }
         }
         hintLabel.text = key.hint
@@ -181,13 +189,13 @@ final class KeyView: UIView {
 
     /// The visible cap is inset inside the touch cell so the gaps still register touches.
     /// Spacing measured from the iOS keyboard: ~6.5pt between keys, ~11pt between rows.
-    static func capInsets(for bounds: CGRect) -> UIEdgeInsets {
-        let h: CGFloat = bounds.width < 30 ? 2.75 : 3.25
+    static func capInsets(for bounds: CGRect, widthScale: Double = 1) -> UIEdgeInsets {
+        let h = KeySize.horizontalInset(slotWidth: bounds.width, widthScale: widthScale)
         let v: CGFloat = bounds.height > 48 ? 5.5 : 4
         return UIEdgeInsets(top: v, left: h, bottom: v, right: h)
     }
 
-    var capFrame: CGRect { bounds.inset(by: Self.capInsets(for: bounds)) }
+    var capFrame: CGRect { bounds.inset(by: Self.capInsets(for: bounds, widthScale: widthScale)) }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -198,7 +206,9 @@ final class KeyView: UIView {
         // Compact number row: smaller text. Always derived from the key's own font, so a short
         // temporary layout (the keyboard animating in) can't leave the text small.
         if let base = baseFont {
-            label.font = frame.height < 36 && base.pointSize > 20 ? base.withSize(20) : base
+            var size = frame.height < 36 && base.pointSize > 20 * textScale ? 20 * textScale : base.pointSize
+            size = min(size, frame.height * 0.82)   // Big text on short keys stays inside the key.
+            label.font = size == base.pointSize ? base : base.withSize(size)
         }
         // Lowercase Latin letters sit slightly high in SF; nudge like the system keyboard.
         if key.isLetter, let c = key.character, c == c.lowercased(), c != c.uppercased() {

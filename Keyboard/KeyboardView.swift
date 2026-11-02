@@ -80,7 +80,8 @@ final class KeyboardView: UIView {
         if flat.count == cells.count,
            zip(flat, cells).allSatisfy({ ($0.kind == .globe) == ($1.view.key.kind == .globe) }) {
             for (key, cell) in zip(flat, cells) {
-                cell.view.configure(key: key, theme: theme, showBorders: settings.keyBorders)
+                cell.view.configure(key: key, theme: theme, showBorders: settings.keyBorders,
+                                    textScale: CGFloat(settings.keyTextScale), widthScale: settings.keyWidthScale)
             }
             setNeedsLayout()
             return
@@ -91,7 +92,8 @@ final class KeyboardView: UIView {
         cells = []
         for row in rows {
             for key in row {
-                let v = KeyView(key: key, theme: theme, showBorders: settings.keyBorders)
+                let v = KeyView(key: key, theme: theme, showBorders: settings.keyBorders,
+                                textScale: CGFloat(settings.keyTextScale), widthScale: settings.keyWidthScale)
                 insertSubview(v, at: 0)
                 cells.append((.zero, v))
                 if key.kind == .globe {

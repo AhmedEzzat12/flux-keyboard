@@ -37,6 +37,20 @@ final class PanelHeader: UIView {
         ])
     }
 
+    /// Like an iOS navigation bar, the whole left side is Back: from the screen edge through the title,
+    /// the full height of the header. The button alone (36 pt, inset from the edge) was easy to miss.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard bounds.contains(point), !backButton.isHidden, backButton.isEnabled else { return super.hitTest(point, with: event) }
+        let title = titleLabel.convert(titleLabel.bounds, to: self)
+        var backEdge = max(backButton.convert(backButton.bounds, to: self).maxX, title.maxX) + 8
+        // Never into the controls on the right, and at most about half the width.
+        if !accessoryContainer.arrangedSubviews.isEmpty {
+            backEdge = min(backEdge, accessoryContainer.convert(accessoryContainer.bounds, to: self).minX - 8)
+        }
+        backEdge = min(backEdge, bounds.width * 0.5)
+        return point.x <= backEdge ? backButton : super.hitTest(point, with: event)
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 }
 

@@ -166,13 +166,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         page = initialPage()
         lastGlide = nil
         lastAutocorrect = nil
-        if settings.haptics && hasFullAccess {
-            let style: UIImpactFeedbackGenerator.FeedbackStyle = [.light, .medium, .rigid][settings.hapticStrength.rawValue]
-            haptic = UIImpactFeedbackGenerator(style: style)
-            haptic?.prepare()
-        } else {
-            haptic = nil
-        }
+        makeHaptic()
         startClipboardWatcher()
         applyTheme()
         updateShiftForContext()     // Builds the keys if the shift state changed…
@@ -1615,7 +1609,31 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private static let usedCountKey = "clipUsedChangeCount"
     private static let chipLifetime: TimeInterval = 180
 
+    /// Builds the key-press haptic. It is attached to the keyboard view: a generator without a view
+    /// can go silent after the keyboard's window changes (e.g. when its height changes).
+    private func makeHaptic() {
+        guard settings.haptics && hasFullAccess else { haptic = nil; return }
+        let style: UIImpactFeedbackGenerator.FeedbackStyle = [.light, .medium, .rigid][settings.hapticStrength.rawValue]
+        haptic = UIImpactFeedbackGenerator(style: style, view: keyboardView)
+        haptic?.prepare()
+    }
+
+    /// Picks up settings changed in the app while the keyboard is open (e.g. key size sliders),
+    /// so changes show without closing the keyboard.
+    private func refreshSettingsIfChanged() {
+        if !SettingsSync.appGroupWorks, !SettingsSync.pull() { return }
+        let fresh = KeyboardSettings.load()
+        guard fresh != settings else { return }
+        settings = fresh
+        Motion.update(setting: settings.animations)
+        makeHaptic()
+        applyTheme()
+        rebuild()
+        view.setNeedsLayout()
+    }
+
     private func checkClipboard() {
+        refreshSettingsIfChanged()
         let board = UIPasteboard.general
         let defaults = UserDefaults.standard
         var count = board.changeCount
