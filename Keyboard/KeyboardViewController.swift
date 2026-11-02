@@ -977,7 +977,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         }
         if s.isEmoji {
-            panelFeedback()
             if !currentWord.isEmpty { proxy.insertText(" ") }
             proxy.insertText(s.text)
             EmojiPanel.recordRecent(s.text)
@@ -1040,6 +1039,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func wireStrip() {
         strip.onSuggestion = { [weak self] s in self?.pick(s) }
+        strip.onSuggestionTouchDown = { [weak self] in self?.panelFeedback() }
         strip.onLongPress = { [weak self] s in
             guard let self, !s.isEmoji, !s.isVerbatim else { return }
             self.strip.show(.confirmRemove(s.text))

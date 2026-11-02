@@ -54,6 +54,8 @@ final class SuggestionStrip: UIView {
     var onConfirmRemove: ((Bool) -> Void)?
     var onPasteChip: (() -> Void)?
     var onFullAccessChip: (() -> Void)?
+    /// Haptic/click when a finger lands on a suggestion, like a key press.
+    var onSuggestionTouchDown: (() -> Void)?
 
     private let menuButton = UIButton(type: .system)
     private let content = UIStackView()
@@ -76,6 +78,10 @@ final class SuggestionStrip: UIView {
     private var suggestionButtons: [UIButton] = []
     private var suggestionSeparators: [UIView] = []
     private var shownSuggestionCount = 0
+    /// An update that arrived while a finger was on a suggestion; shown once the finger lifts, so the
+    /// word under the finger never changes or disappears mid-tap (which made taps not register).
+    private var pendingContent: StripContent?
+    private var fingerOnSuggestion: Bool { suggestionButtons.contains { $0.isTracking } }
     var menuExpanded = false { didSet { updateMenuIcon() } }
 
     init(theme: KeyboardTheme) {
@@ -103,12 +109,17 @@ final class SuggestionStrip: UIView {
     private var iconColor: UIColor { theme.stripText.withAlphaComponent(theme.isNative ? 0.72 : 0.8) }
 
     func apply(theme: KeyboardTheme) {
+        let changed = theme.stripText != self.theme.stripText || theme.isNative != self.theme.isNative
         self.theme = theme
-        // Colors are baked into the shown buttons; rebuild them next time.
-        lastSignature = ""
-        suggestionButtons = []
-        suggestionSeparators = []
-        shownSuggestionCount = 0
+        // Colors are baked into the shown buttons; rebuild them next time, but only if they changed.
+        if changed {
+            lastSignature = ""
+            if !fingerOnSuggestion {
+                suggestionButtons = []
+                suggestionSeparators = []
+                shownSuggestionCount = 0
+            }
+        }
         menuButton.tintColor = iconColor
         dismissButton.tintColor = iconColor
     }
@@ -130,6 +141,11 @@ final class SuggestionStrip: UIView {
     }
 
     func show(_ value: StripContent) {
+        if fingerOnSuggestion {
+            pendingContent = value
+            return
+        }
+        pendingContent = nil
         let kind: String
         let signature: String
         switch value {
@@ -336,10 +352,18 @@ final class SuggestionStrip: UIView {
         b.titleLabel?.adjustsFontSizeToFitWidth = true
         b.titleLabel?.minimumScaleFactor = 0.6
         b.titleLabel?.lineBreakMode = .byClipping
+        b.addAction(UIAction { [weak self] _ in self?.onSuggestionTouchDown?() }, for: .touchDown)
         b.addAction(UIAction { [weak self] _ in
             guard let self, self.current.indices.contains(index) else { return }
             self.onSuggestion?(self.current[index])
         }, for: .touchUpInside)
+        // After the tap is handled, show whatever arrived meanwhile.
+        b.addAction(UIAction { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, let pending = self.pendingContent, !self.fingerOnSuggestion else { return }
+                self.show(pending)
+            }
+        }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
         b.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))
         return b
     }
