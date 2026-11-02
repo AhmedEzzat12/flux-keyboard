@@ -43,7 +43,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var clipboardTimer: Timer?
     private var composeBar: ComposeBar?
     private var autofillProfile = AutoFillProfile()
-    private var savedCards: [CardSummary] = []
+    private var savedCardsCache: [CardSummary]?
+    private var savedCards: [CardSummary] {
+        get {
+            if let cached = savedCardsCache { return cached }
+            let cards = CardStore.summaries()
+            savedCardsCache = cards
+            return cards
+        }
+        set { savedCardsCache = newValue }
+    }
     private var showCardsOnce = false
     private var composeQuery = ""
     private var composeCursor = 0
@@ -107,9 +116,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         heightConstraint?.priority = UILayoutPriority(999)
         heightConstraint?.isActive = true
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             Lexicon.shared.loadIfNeeded()
             Lexicon.arabic.loadIfNeeded()
+            // Suggestions were skipped while this loaded; show them now.
+            DispatchQueue.main.async { self?.setNeedsSuggestions() }
             _ = EmojiData.keywordIndex
             Lexicon.shared.warmUpChecker()
             Lexicon.arabic.warmUpChecker()
@@ -127,7 +138,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if hasFullAccess { SettingsSync.pull() }
         settings = KeyboardSettings.load()
         autofillProfile = AutoFillStore.load()
-        savedCards = CardStore.summaries()
+        savedCardsCache = nil   // Read from the Keychain only when a card field (or the Cards tile) needs them.
         applyLearnedReset()
         ClipboardStore.applyRemoteDeleteIfNeeded()
         for lex in [Lexicon.shared, Lexicon.arabic] {
@@ -817,6 +828,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     /// Updates the suggestion bar once the current events are handled, so a burst of key presses
     /// (or a key press followed by the host's textDidChange) computes suggestions once.
+    private static func isCardField(_ type: UITextContentType?) -> Bool {
+        guard let type else { return false }
+        return [.creditCardNumber, .creditCardExpiration, .creditCardExpirationMonth, .creditCardExpirationYear,
+                .creditCardName, .creditCardGivenName, .creditCardFamilyName, .creditCardSecurityCode].contains(type)
+    }
+
     private func setNeedsSuggestions() {
         guard !suggestionsPending else { return }
         suggestionsPending = true
@@ -832,7 +849,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if deletePreviewActive { return }
         if mode == .menu { strip.show(.message("Tools")); return }
         // Saved cards in card fields (or when picked from the tools menu).
-        if settings.autofill, !(proxy.isSecureTextEntry ?? false) {
+        if settings.autofill, !(proxy.isSecureTextEntry ?? false), showCardsOnce || Self.isCardField(proxy.textContentType) {
             let cardOffers = AutoFillSuggester.cardOffers(cards: savedCards, contentType: proxy.textContentType,
                                                           before: before, force: showCardsOnce)
             if !cardOffers.isEmpty {
@@ -880,6 +897,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             items += glide.alternatives.prefix(2).map { StripSuggestion(text: $0) }
             if items.count == 3 { items.swapAt(0, 1) }
             strip.show(.suggestions(items))
+            return
+        }
+
+        // Right after the keyboard starts, the word list may still be loading in the background. Don't wait
+        // for it here (that blocked the first opening for ~80 ms); suggestions appear once it's ready.
+        guard lexicon.isLoaded else {
+            suggestionSet = nil
+            strip.show(.toolbar)
             return
         }
 
@@ -1430,7 +1455,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func clearMarkedSelection(delete: Bool) {
-        guard markedAllText != nil else {
+        guard let text = markedAllText else {
             if allSelected { setAllSelected(false) }
             return
         }
@@ -1438,6 +1463,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         setAllSelected(false)
         if delete {
             proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+        } else {
+            // Collapse the highlight to a cursor at the end first: some text views keep text marked
+            // (underlined, cursor at the start) when it's committed while a range inside it is selected.
+            proxy.setMarkedText(text, selectedRange: NSRange(location: DocumentText.offset(of: text), length: 0))
         }
         proxy.unmarkText()
     }

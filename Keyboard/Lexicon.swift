@@ -98,15 +98,38 @@ final class Lexicon {
         _ = warm.guesses(forWordRange: range, in: sample, language: lang)
     }
 
+    /// True once the word list is ready. Checking never waits for the background load.
+    var isLoaded: Bool {
+        guard loadLock.try() else { return false }   // Still loading on the background queue.
+        defer { loadLock.unlock() }
+        return loaded
+    }
+
+    /// Re-reads learned words and the personal dictionary, but only files that changed since the last read
+    /// (the keyboard process usually survives between openings, so this is normally free).
     func reloadUserData() {
         loadLock.lock()
         defer { loadLock.unlock() }
         readUserData()
     }
 
+    private var readStamps: [String: Date] = [:]
+
+    private func changedSinceLastRead(_ name: String) -> Bool {
+        let stamp = (try? FileManager.default.attributesOfItem(atPath: SharedFile.url(name).path))?[.modificationDate] as? Date
+            ?? .distantPast
+        defer { readStamps[name] = stamp }
+        return readStamps[name] != stamp
+    }
+
     private func readUserData() {
-        learned = SharedFile.load(LearnedData.self, from: learnedFile) ?? LearnedData()
-        personal = SharedFile.load([PersonalEntry].self, from: SharedFile.personal) ?? []
+        // Unsaved learning lives only in memory; never replace it with an older file.
+        if unsavedChanges == 0, changedSinceLastRead(learnedFile) {
+            learned = SharedFile.load(LearnedData.self, from: learnedFile) ?? LearnedData()
+        }
+        if changedSinceLastRead(SharedFile.personal) {
+            personal = SharedFile.load([PersonalEntry].self, from: SharedFile.personal) ?? []
+        }
     }
 
     func addSupplementary(_ lexicon: UILexicon) {
@@ -365,6 +388,7 @@ final class Lexicon {
         unsavedChanges = 0
         prune()
         SharedFile.save(learned, to: learnedFile)
+        _ = changedSinceLastRead(learnedFile)   // Our own write; no need to read it back.
     }
 
     /// Keeps learned data bounded so loading it on every keyboard open stays fast: the least used

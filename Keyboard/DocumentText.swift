@@ -9,6 +9,15 @@ import UIKit
 enum DocumentText {
     private static let settle: UInt64 = 70_000_000   // 70 ms
 
+    /// Waits for the host app to update the text context, even if the task was cancelled (the keyboard
+    /// closing). Reading or deleting without this wait would see stale text, and a delete could then
+    /// remove text that was never read back.
+    private static func settleAfterEdit() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(Int(settle))) { done.resume() }
+        }
+    }
+
     struct Snapshot {
         let text: String
         /// True when the walk was verified end to end; false means we only have the visible part.
@@ -24,7 +33,7 @@ enum DocumentText {
             if before.isEmpty { break }
             collected = before + collected
             proxy.adjustTextPosition(byCharacterOffset: -offset(of: before))
-            try? await Task.sleep(nanoseconds: settle)
+            await settleAfterEdit()
             // After moving back, the text right after the cursor must be what we just read.
             let after = proxy.documentContextAfterInput ?? ""
             if !after.hasPrefix(String(before.prefix(12))) {
@@ -45,7 +54,7 @@ enum DocumentText {
             let after = proxy.documentContextAfterInput ?? ""
             if after.isEmpty { return }
             proxy.adjustTextPosition(byCharacterOffset: offset(of: after))
-            try? await Task.sleep(nanoseconds: settle)
+            await settleAfterEdit()
         }
     }
 
@@ -64,11 +73,11 @@ enum DocumentText {
         await moveToEnd(proxy)
         if suffix > 0 {
             proxy.adjustTextPosition(byCharacterOffset: -offset(of: String(a.suffix(suffix))))
-            try? await Task.sleep(nanoseconds: settle)
+            await settleAfterEdit()
         }
         for _ in 0..<oldMiddle.count { proxy.deleteBackward() }
         proxy.insertText(newMiddle)
-        try? await Task.sleep(nanoseconds: settle)
+        await settleAfterEdit()
         await moveToEnd(proxy)
     }
 
@@ -77,7 +86,7 @@ enum DocumentText {
     static func selectAll(_ proxy: UITextDocumentProxy) async -> String {
         if let selected = proxy.selectedText, !selected.isEmpty {
             proxy.adjustTextPosition(byCharacterOffset: offset(of: selected))
-            try? await Task.sleep(nanoseconds: settle)
+            await settleAfterEdit()
         }
         await moveToEnd(proxy)
         var collected = ""
@@ -86,7 +95,7 @@ enum DocumentText {
             if before.isEmpty { break }
             collected = before + collected
             for _ in 0..<before.count { proxy.deleteBackward() }
-            try? await Task.sleep(nanoseconds: settle)
+            await settleAfterEdit()
         }
         if !collected.isEmpty {
             proxy.setMarkedText(collected, selectedRange: NSRange(location: 0, length: offset(of: collected)))
