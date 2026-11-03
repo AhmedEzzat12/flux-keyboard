@@ -239,11 +239,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var isCompactHeight: Bool { traitCollection.verticalSizeClass == .compact }
     private var isPad: Bool { traitCollection.userInterfaceIdiom == .pad }
     private var stripHeight: CGFloat { (isCompactHeight ? 38 : 46) - stripTrim }
-    /// From iOS 27.2, the system adds about 15 pt of its own glass above a third-party keyboard (measured
-    /// on an iPhone 16 Pro Max; iOS 27.0 adds none). The suggestion bar gives most of that back, so the
-    /// space above the keys looks the same. Bars with a text field on top keep their full height.
+    /// From iOS 27.2 the system draws extra glass above a third-party keyboard, and how much depends on
+    /// the keyboard's height (measured on an iPhone 16 Pro Max: no trim put the toolbar ~40 pt below the
+    /// glass edge, a 10 pt trim ~19 pt). 6 pt puts it near the system keyboard's ~27 pt. iOS 27.0 adds
+    /// none. Bars with a text field on top keep their full height.
     private let stripTrim: CGFloat = ProcessInfo.processInfo
-        .isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)) ? 10 : 0
+        .isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)) ? 6 : 0
     private var rowHeight: CGFloat {
         let base: CGFloat = isPad ? 64 : (isCompactHeight ? 40 : 54)
         return (base * settings.heightScale).rounded()
