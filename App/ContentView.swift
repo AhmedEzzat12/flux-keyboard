@@ -365,6 +365,7 @@ struct PreferencesView: View {
     @AppStorage(SettingKey.emojiKey, store: AppGroup.defaults) private var emojiKey = true
     @AppStorage(SettingKey.symbolHints, store: AppGroup.defaults) private var symbolHints = true
     @AppStorage(SettingKey.keyPopup, store: AppGroup.defaults) private var keyPopup = true
+    @AppStorage(SettingKey.selectAllShortcut, store: AppGroup.defaults) private var selectAllShortcut = true
     @AppStorage(SettingKey.sound, store: AppGroup.defaults) private var sound = false
     @AppStorage(SettingKey.animations, store: AppGroup.defaults) private var animations = true
     @AppStorage(SettingKey.haptics, store: AppGroup.defaults) private var haptics = true
@@ -391,6 +392,16 @@ struct PreferencesView: View {
                 Toggle("Show emoji switch key", isOn: $emojiKey)
                 Toggle("Long press for symbols", isOn: $symbolHints)
                 Toggle("Popup on key press", isOn: $keyPopup)
+            }
+
+            Section {
+                Toggle(isOn: $selectAllShortcut) {
+                    Label("Select all button", systemImage: "selection.pin.in.out")
+                }
+            } header: {
+                Text("Toolbar")
+            } footer: {
+                Text("Adds Select all to the toolbar above the keys and to the Tools menu. It selects all the text in the field and opens Text editing, for Copy, Cut, Delete or Paste.")
             }
 
             Section {

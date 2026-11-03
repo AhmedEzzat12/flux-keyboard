@@ -12,9 +12,10 @@ struct StripSuggestion: Equatable {
 }
 
 enum ToolbarAction: CaseIterable {
-    case write, proofread, emoji, clipboard, textEdit, oneHanded, settings
+    case write, proofread, emoji, clipboard, selectAll, textEdit, oneHanded, settings
     var symbol: String {
         switch self {
+        case .selectAll: return "selection.pin.in.out"
         case .write: return "square.and.pencil"
         case .proofread: return "text.badge.checkmark"
         case .emoji: return "face.smiling"
@@ -30,6 +31,7 @@ enum ToolbarAction: CaseIterable {
         case .proofread: return "Proofread"
         case .emoji: return "Emoji"
         case .clipboard: return "Clipboard"
+        case .selectAll: return "Select all"
         case .textEdit: return "Text editing"
         case .oneHanded: return "One-handed"
         case .settings: return "Settings"
@@ -58,6 +60,8 @@ final class SuggestionStrip: UIView {
     var onSuggestionTouchDown: (() -> Void)?
 
     private let menuButton = UIButton(type: .system)
+    /// Round key-colored backing behind the ‹ while the Tools menu is open, matching panel back buttons.
+    private let backCircle = UIView()
     private let content = UIStackView()
     private let dismissButton = UIButton(type: .system)
     private var theme: KeyboardTheme
@@ -70,6 +74,8 @@ final class SuggestionStrip: UIView {
     var clipChip: ClipChip?
     var onClipPermission: (() -> Void)?
     var showsFullAccessChip = false
+    /// Toolbar buttons the user turned off.
+    var hiddenToolbarActions: Set<ToolbarAction> = []
     private(set) var lastConfirmWord: String?
     private var lastKind = ""
     /// What the bar shows right now, to skip redrawing identical content (most key presses re-send it).
@@ -91,6 +97,12 @@ final class SuggestionStrip: UIView {
         menuButton.accessibilityLabel = "Tools"
         menuButton.accessibilityHint = "Touch and hold to proofread"
         menuButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(menuHeld(_:))))
+        backCircle.isUserInteractionEnabled = false
+        backCircle.isHidden = true
+        backCircle.layer.shadowColor = UIColor.black.cgColor
+        backCircle.layer.shadowRadius = 0
+        backCircle.layer.shadowOffset = CGSize(width: 0, height: 1)
+        menuButton.insertSubview(backCircle, at: 0)
         addSubview(menuButton)
         dismissButton.setImage(Glass.symbol("keyboard.chevron.compact.down", size: 16), for: .normal)
         dismissButton.accessibilityLabel = "Hide keyboard"
@@ -120,12 +132,23 @@ final class SuggestionStrip: UIView {
                 shownSuggestionCount = 0
             }
         }
-        menuButton.tintColor = iconColor
         dismissButton.tintColor = iconColor
+        updateMenuIcon()
     }
 
     private func updateMenuIcon() {
-        menuButton.setImage(Glass.symbol(menuExpanded ? "chevron.backward" : "square.grid.2x2", size: 17), for: .normal)
+        if menuExpanded {
+            menuButton.setImage(Glass.symbol("chevron.backward", size: 15, weight: .semibold), for: .normal)
+            menuButton.tintColor = theme.keyText
+            backCircle.backgroundColor = theme.key
+            backCircle.layer.shadowOpacity = theme.isDark ? 0.35 : 0.15
+            backCircle.isHidden = false
+        } else {
+            menuButton.setImage(Glass.symbol("square.grid.2x2", size: 17), for: .normal)
+            menuButton.tintColor = iconColor
+            backCircle.isHidden = true
+        }
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
@@ -136,6 +159,11 @@ final class SuggestionStrip: UIView {
         menuButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 2)
         dismissButton.frame = CGRect(x: bounds.width - 50, y: 0, width: 50, height: h)
         dismissButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 6)
+        // Same size and spot as the back button in panel headers (36 pt circle).
+        let d: CGFloat = min(36, h - 6)
+        backCircle.frame = CGRect(x: 27 - d / 2, y: (h - d) / 2, width: d, height: d)
+        backCircle.layer.cornerRadius = d / 2
+        menuButton.sendSubviewToBack(backCircle)
         let right = dismissButton.isHidden ? bounds.width - 6 : dismissButton.frame.minX
         content.frame = CGRect(x: menuButton.frame.maxX, y: 0, width: right - menuButton.frame.maxX, height: h)
     }
@@ -151,7 +179,7 @@ final class SuggestionStrip: UIView {
         switch value {
         case .toolbar:
             kind = "toolbar"
-            signature = "toolbar|\(String(describing: clipChip))|\(showsFullAccessChip)"
+            signature = "toolbar|\(String(describing: clipChip))|\(showsFullAccessChip)|\(hiddenToolbarActions.count)"
         case .suggestions(let items):
             kind = "suggestions"
             signature = "suggestions|" + items.prefix(3).map { "\($0.text)\($0.isPrimary)\($0.isEmoji)\($0.isVerbatim)" }.joined(separator: "|")
@@ -199,7 +227,9 @@ final class SuggestionStrip: UIView {
                     content.spacing = 0
                     content.addArrangedSubview(clipView(clip))
                 } else {
-                    for action in ToolbarAction.allCases { content.addArrangedSubview(toolButton(action)) }
+                    for action in ToolbarAction.allCases where !hiddenToolbarActions.contains(action) {
+                        content.addArrangedSubview(toolButton(action))
+                    }
                 }
                 // A small hint only; it disappears for good once Full Access is on.
                 if showsFullAccessChip {

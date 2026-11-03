@@ -752,7 +752,7 @@ final class TextEditPanel: UIView {
 // MARK: - Tools menu
 
 enum MenuTile: CaseIterable {
-    case write, proofread, rewrite, cards, emoji, clipboard, textEdit, oneHanded, language, numberRow, glide, autocorrect, incognito, settings
+    case write, proofread, rewrite, cards, emoji, clipboard, selectAll, textEdit, oneHanded, language, numberRow, glide, autocorrect, incognito, settings
 }
 
 /// Control Center-style grid of round glass buttons.
@@ -789,6 +789,7 @@ final class MenuPanel: UIView {
                 case .cards: return ("creditcard", "Cards", nil)
                 case .emoji: return ("face.smiling", "Emoji", nil)
                 case .clipboard: return ("list.clipboard", "Clipboard", nil)
+                case .selectAll: return ("selection.pin.in.out", "Select all", nil)
                 case .textEdit: return ("character.cursor.ibeam", "Editing", nil)
                 case .oneHanded: return ("hand.raised", "One-handed", settings.oneHanded != .off)
                 case .language: return ("globe", language == .english ? "العربية" : "English", nil)
@@ -826,7 +827,7 @@ final class MenuPanel: UIView {
             stack.spacing = 3
             return stack
         }
-        let tiles = MenuTile.allCases.map(tile)
+        let tiles = MenuTile.allCases.filter { $0 != .selectAll || settings.selectAllShortcut }.map(tile)
         tileViews = tiles
         let perRow = 6
         let rows = stride(from: 0, to: tiles.count, by: perRow).map { i -> UIStackView in

@@ -157,6 +157,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             DispatchQueue.main.async { SettingsSync.publish() }
         }
         strip.showsFullAccessChip = !hasFullAccess
+        strip.hiddenToolbarActions = settings.selectAllShortcut ? [] : [.selectAll]
         oneHanded = settings.oneHanded
         Motion.update(setting: settings.animations)
         // Close whatever was open when the keyboard was last hidden (a panel, Write, emoji search).
@@ -1087,6 +1088,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func perform(_ action: ToolbarAction) {
         switch action {
+        case .selectAll:
+            // Selects everything and opens Text editing, where Copy, Cut, Delete and Paste act on it.
+            setMode(.textEdit)
+            edit(.selectAll)
         case .proofread: startProofread()
         case .write: openCompose()
         case .emoji: setMode(.emoji)
@@ -1406,6 +1411,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .write: openCompose()
         case .emoji: setMode(.emoji)
         case .clipboard: setMode(.clipboard)
+        case .selectAll:
+            setMode(.textEdit)
+            edit(.selectAll)
         case .textEdit: setMode(.textEdit)
         case .settings: openContainerApp()
         case .oneHanded:
@@ -1633,6 +1641,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let fresh = KeyboardSettings.load()
         guard fresh != settings else { return }
         settings = fresh
+        strip.hiddenToolbarActions = settings.selectAllShortcut ? [] : [.selectAll]
+        if mode == .keys { updateSuggestions() }
         Motion.update(setting: settings.animations)
         makeHaptic()
         applyTheme()
