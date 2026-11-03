@@ -11,11 +11,18 @@ final class PanelHeader: UIView {
     init(title: String, theme: KeyboardTheme, onBack: @escaping () -> Void) {
         self.onBack = onBack
         super.init(frame: .zero)
-        var back = Glass.button()
+        // A solid round button in the key color. (Glass looked different on devices than in the simulator:
+        // inside a keyboard it sits on the keyboard's own glass background.)
+        var back = UIButton.Configuration.filled()
         back.image = Glass.symbol("chevron.backward", size: 15, weight: .semibold)
         back.cornerStyle = .capsule
-        back.baseForegroundColor = theme.stripText
+        back.baseBackgroundColor = theme.key
+        back.baseForegroundColor = theme.keyText
         backButton.configuration = back
+        backButton.layer.shadowColor = UIColor.black.cgColor
+        backButton.layer.shadowOpacity = theme.isDark ? 0.35 : 0.15
+        backButton.layer.shadowRadius = 0
+        backButton.layer.shadowOffset = CGSize(width: 0, height: 1)
         backButton.accessibilityLabel = "Back"
         backButton.addAction(UIAction { _ in onBack() }, for: .touchUpInside)
         titleLabel.text = title
@@ -284,12 +291,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         return v
     }
 
-    func collectionView(_ collectionView: UICollectionView, didHighlightItemAt indexPath: IndexPath) {
-        onTouchFeedback?()
-    }
-
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         let text = sections[indexPath.section].items[indexPath.item]
+        // Feedback only for a real pick: a touch that turns into a scroll never selects.
+        onTouchFeedback?()
         dismissTones()
         onEmoji?(text)
     }

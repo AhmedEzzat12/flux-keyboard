@@ -922,7 +922,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             } else if let expansion = lexicon.shortcut(for: word) {
                 left = StripSuggestion(text: word, isVerbatim: true)
                 middle = StripSuggestion(text: expansion, isPrimary: true)
-            } else if set.isKnown {
+            } else if set.isKnown && isWholeWord(word) {
                 middle = StripSuggestion(text: word, isPrimary: true)
                 left = StripSuggestion(text: others.isEmpty ? "" : others.removeFirst())
             } else {
@@ -949,6 +949,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if !items.isEmpty { strip.show(.suggestions(Array(items.prefix(3)))); return }
         }
         strip.show(.toolbar)
+    }
+
+    /// A single letter is usually the start of a word ("t" → "the"), so it only counts as finished
+    /// when it's a real one-letter word.
+    private func isWholeWord(_ word: String) -> Bool {
+        guard word.count == 1 else { return true }
+        let singles: Set<String> = language == .arabic ? ["و", "ب", "ل", "ك", "ف"] : ["a", "i"]
+        return singles.contains(word.lowercased())
     }
 
     private func pick(_ s: StripSuggestion) {
@@ -1852,8 +1860,11 @@ final class EmojiSearchBar: UIView {
             b.setTitle(e, for: .normal)
             b.titleLabel?.font = .systemFont(ofSize: 28)
             b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            b.addAction(UIAction { [weak self] _ in self?.onTouchFeedback?() }, for: .touchDown)
-            b.addAction(UIAction { [weak self] _ in self?.onEmoji?(e) }, for: .touchUpInside)
+            // Feedback on the pick, not on touch down: dragging the row to scroll mustn't vibrate.
+            b.addAction(UIAction { [weak self] _ in
+                self?.onTouchFeedback?()
+                self?.onEmoji?(e)
+            }, for: .touchUpInside)
             results.addArrangedSubview(b)
         }
     }
