@@ -392,6 +392,11 @@ struct PreferencesView: View {
                 Toggle("Show emoji switch key", isOn: $emojiKey)
                 Toggle("Long press for symbols", isOn: $symbolHints)
                 Toggle("Popup on key press", isOn: $keyPopup)
+                Picker("One-handed mode", selection: $oneHanded) {
+                    Text("Off").tag(OneHandedMode.off.rawValue)
+                    Text("Left").tag(OneHandedMode.left.rawValue)
+                    Text("Right").tag(OneHandedMode.right.rawValue)
+                }
             }
 
             Section {
@@ -449,11 +454,6 @@ struct PreferencesView: View {
                     }
                 }
                 .disabled([heightScale, keyWidthScale, keyTextScale].allSatisfy { abs($0 - 1) < 0.001 })
-                Picker("One-handed mode", selection: $oneHanded) {
-                    Text("Off").tag(OneHandedMode.off.rawValue)
-                    Text("Left").tag(OneHandedMode.left.rawValue)
-                    Text("Right").tag(OneHandedMode.right.rawValue)
-                }
             } header: {
                 Text("Key size")
             } footer: {
@@ -565,7 +565,11 @@ private struct KeySizePreview: View {
             : key.special ? Color(.systemGray3) : (scheme == .dark ? Color(white: 0.42) : .white)
         let isLetter = key.symbol == nil && key.label.count == 1 && key.label != "."
         let base: CGFloat = key.symbol != nil ? 19 : (isLetter ? 25.5 : 16.5)
-        let size = min(base * textScale, capHeight * 0.82)
+        var size = min(base * textScale, capHeight * 0.82)
+        if isLetter {
+            let capWidth = width - KeySize.horizontalInset(slotWidth: width, widthScale: widthScale) * 2
+            size = min(size, (capWidth - 4) / 0.95)
+        }
         return ZStack {
             RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                 .fill(fill)
@@ -576,7 +580,7 @@ private struct KeySizePreview: View {
                 } else {
                     Text(key.label).font(.system(size: size))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(isLetter ? 1 : 0.5)
                         .padding(.horizontal, 2)
                 }
             }

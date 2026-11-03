@@ -208,6 +208,11 @@ final class KeyView: UIView {
         if let base = baseFont {
             var size = frame.height < 36 && base.pointSize > 20 * textScale ? 20 * textScale : base.pointSize
             size = min(size, frame.height * 0.82)   // Big text on short keys stays inside the key.
+            // Single letters: limit by the key's width too, the same for every letter, so wide ones
+            // (W, M) aren't shrunk on their own and the row stays even.
+            if case .character(let c) = key.kind, c.count == 1, key.symbol == nil {
+                size = min(size, (frame.width - 4) / 0.95)
+            }
             label.font = size == base.pointSize ? base : base.withSize(size)
         }
         // Lowercase Latin letters sit slightly high in SF; nudge like the system keyboard.
@@ -215,7 +220,12 @@ final class KeyView: UIView {
             label.frame = label.frame.offsetBy(dx: 0, dy: -1.5)
         }
         iconView.frame = frame
-        hintLabel.frame = CGRect(x: frame.minX, y: frame.minY + 2, width: frame.width - 4, height: 11)
+        // Corner hints grow a little with the key text, and are hidden on keys too short to fit them
+        // without touching the letter.
+        let hintSize = min(max(9.5 * textScale, 8.5), 12)
+        if hintLabel.font.pointSize != hintSize { hintLabel.font = .systemFont(ofSize: hintSize, weight: .medium) }
+        hintLabel.isHidden = key.hint == nil || frame.height < 36
+        hintLabel.frame = CGRect(x: frame.minX, y: frame.minY + 2, width: frame.width - 4, height: hintSize + 2)
         captionLabel.frame = CGRect(x: frame.minX, y: frame.maxY - 16, width: frame.width - 8, height: 13)
     }
 }

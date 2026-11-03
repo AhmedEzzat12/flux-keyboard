@@ -37,6 +37,8 @@ final class SyncCoordinator {
         // Only the pasteboard's change counter is read unless something changed.
         poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in SettingsSync.pull() }
         poll?.tolerance = 0.5
+        // scenePhase doesn't report the first activation, so publish once here too.
+        schedulePublish()
     }
 
     func appBecameActive() {

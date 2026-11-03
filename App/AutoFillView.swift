@@ -5,7 +5,7 @@ import SwiftUI
 
 struct AutoFillView: View {
     @AppStorage(SettingKey.autofill, store: AppGroup.defaults) private var enabled = true
-    @State private var profile = AutoFillStore.load()
+    @State private var profile = AutoFillStore.load().withoutBlankRows
     @State private var picking = false
     @State private var tryEmail = ""
     @State private var tryPhone = ""
@@ -92,6 +92,11 @@ struct AutoFillView: View {
         .navigationTitle("AutoFill")
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: profile) { _, new in AutoFillStore.save(new) }
+        // Rows added with "Add email/phone" and left blank don't stay around.
+        .onDisappear {
+            let cleaned = profile.withoutBlankRows
+            if cleaned != profile { AutoFillStore.save(cleaned) }
+        }
         .sheet(isPresented: $picking) {
             ContactPicker { contact in merge(contact) }
                 .ignoresSafeArea()
@@ -142,7 +147,8 @@ private struct ListEditor: View {
             }
             .onDelete { items.remove(atOffsets: $0) }
             Button {
-                items.append("")
+                // One blank row at a time.
+                if items.last.map({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? true { items.append("") }
             } label: {
                 Label("Add \(title.lowercased())", systemImage: "plus.circle.fill")
             }
@@ -315,5 +321,15 @@ private struct AddCardSheet: View {
                 }
             }
         }
+    }
+}
+
+private extension AutoFillProfile {
+    /// Without emails/phones that were added but never filled in.
+    var withoutBlankRows: AutoFillProfile {
+        var p = self
+        p.emails.removeAll { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        p.phones.removeAll { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return p
     }
 }

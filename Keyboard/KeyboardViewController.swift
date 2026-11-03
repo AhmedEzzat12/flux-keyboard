@@ -1064,6 +1064,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         strip.onDismiss = { [weak self] in
             if self?.strip.clipChip != nil { self?.clearClipChip(markUsed: true) }
+            // Commit a Select all highlight while the field can still take it (not while closing).
+            self?.clearMarkedSelection(delete: false)
             self?.dismissKeyboard()
         }
         strip.onMenuLongPress = { [weak self] in self?.startProofread() }
