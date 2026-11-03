@@ -176,7 +176,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         updateShiftForContext()     // Builds the keys if the shift state changed…
         rebuild()                   // …otherwise this does (once).
         updateSuggestions()
+        // Set the final height now, before the keyboard appears, instead of on the next layout pass: the
+        // height left over from the last opening (taller after Write, Proofread or emoji search) showed briefly.
+        heightConstraint?.constant = keyboardHeight
         view.setNeedsLayout()
+        view.layoutIfNeeded()
     }
 
     /// Deletes learned words when the app asked for it since the keyboard last checked.
@@ -238,13 +242,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private var isCompactHeight: Bool { traitCollection.verticalSizeClass == .compact }
     private var isPad: Bool { traitCollection.userInterfaceIdiom == .pad }
-    private var stripHeight: CGFloat { (isCompactHeight ? 38 : 46) - stripTrim }
-    /// From iOS 27.2 the system draws extra glass above a third-party keyboard, and how much depends on
-    /// the keyboard's height (measured on an iPhone 16 Pro Max: no trim put the toolbar ~40 pt below the
-    /// glass edge, a 10 pt trim ~19 pt). 6 pt puts it near the system keyboard's ~27 pt. iOS 27.0 adds
-    /// none. Bars with a text field on top keep their full height.
-    private let stripTrim: CGFloat = ProcessInfo.processInfo
-        .isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)) ? 6 : 0
+    private var stripHeight: CGFloat { isCompactHeight ? 38 : 46 }
     private var rowHeight: CGFloat {
         let base: CGFloat = isPad ? 64 : (isCompactHeight ? 40 : 54)
         return (base * settings.heightScale).rounded()
@@ -254,7 +252,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var rows = CGFloat(max(keyboardView.rows.count, 4))
         if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
-        if mode == .emojiSearch || mode == .composePrompt { h += 44 + stripTrim }
+        if mode == .emojiSearch || mode == .composePrompt { h += 44 }
         // Writing tools needs room for the header, chips, text and Replace without squeezing.
         if mode == .proofread || mode == .compose { h = max(h, stripHeight + 4 * rowHeight + 4) + 16 }
         return h
@@ -272,10 +270,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
         var top: CGFloat = 0
         if mode == .composePrompt, let bar = composeBar {
-            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + stripTrim + 44)
+            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
             top = bar.frame.maxY
         } else if mode == .emojiSearch, let bar = searchBar {
-            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + stripTrim + 44)
+            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
             top = bar.frame.maxY
         } else if !strip.isHidden {
             strip.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight)
