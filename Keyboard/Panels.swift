@@ -31,14 +31,15 @@ final class PanelHeader: UIView {
         accessoryContainer.spacing = 8
         accessoryContainer.alignment = .center
         let stack = UIStackView(arrangedSubviews: [backButton, titleLabel, UIView(), accessoryContainer])
-        stack.spacing = 6
+        stack.spacing = 10
         stack.alignment = .center
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            backButton.widthAnchor.constraint(equalToConstant: 36),
-            backButton.heightAnchor.constraint(equalToConstant: 36),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            // Clear of the keyboard's rounded top corner (iOS 26+ keyboards have large corner radii).
+            backButton.widthAnchor.constraint(equalToConstant: 34),
+            backButton.heightAnchor.constraint(equalToConstant: 34),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),

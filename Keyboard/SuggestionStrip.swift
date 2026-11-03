@@ -58,10 +58,15 @@ final class SuggestionStrip: UIView {
     var onFullAccessChip: (() -> Void)?
     /// Haptic/click when a finger lands on a suggestion, like a key press.
     var onSuggestionTouchDown: (() -> Void)?
+    /// Horizontal swipe on the bar: left shows the toolbar, right goes back to the suggestions.
+    var onSwipe: ((UISwipeGestureRecognizer.Direction) -> Void)?
+    /// Set before a `show` to slide the new content in from that side instead of fading.
+    var nextSlide: CATransitionSubtype?
 
     private let menuButton = UIButton(type: .system)
     /// Round key-colored backing behind the ‹ while the Tools menu is open, matching panel back buttons.
     private let backCircle = UIView()
+    private let backChevron = UIImageView(image: Glass.symbol("chevron.backward", size: 15, weight: .semibold))
     private let content = UIStackView()
     private let dismissButton = UIButton(type: .system)
     private var theme: KeyboardTheme
@@ -72,6 +77,8 @@ final class SuggestionStrip: UIView {
         case secure(String)                   // iOS blocked reading it (Paste from Other Apps isn't Allow).
     }
     var clipChip: ClipChip?
+    /// Picture shown in the chip for a copied image.
+    var clipThumbnail: UIImage?
     var onClipPermission: (() -> Void)?
     var showsFullAccessChip = false
     /// Toolbar buttons the user turned off.
@@ -98,6 +105,8 @@ final class SuggestionStrip: UIView {
         menuButton.accessibilityHint = "Touch and hold to proofread"
         menuButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(menuHeld(_:))))
         backCircle.isUserInteractionEnabled = false
+        backChevron.contentMode = .center
+        backCircle.addSubview(backChevron)
         backCircle.isHidden = true
         backCircle.layer.shadowColor = UIColor.black.cgColor
         backCircle.layer.shadowRadius = 0
@@ -111,6 +120,11 @@ final class SuggestionStrip: UIView {
         content.axis = .horizontal
         content.alignment = .center
         addSubview(content)
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            swipe.direction = direction
+            content.addGestureRecognizer(swipe)
+        }
 
         updateMenuIcon()
         apply(theme: theme)
@@ -138,8 +152,9 @@ final class SuggestionStrip: UIView {
 
     private func updateMenuIcon() {
         if menuExpanded {
-            menuButton.setImage(Glass.symbol("chevron.backward", size: 15, weight: .semibold), for: .normal)
-            menuButton.tintColor = theme.keyText
+            // The circle draws its own centred ‹; the button stays as the (larger) touch area.
+            menuButton.setImage(nil, for: .normal)
+            backChevron.tintColor = theme.keyText
             backCircle.backgroundColor = theme.key
             backCircle.layer.shadowOpacity = theme.isDark ? 0.35 : 0.15
             backCircle.isHidden = false
@@ -160,8 +175,9 @@ final class SuggestionStrip: UIView {
         dismissButton.frame = CGRect(x: bounds.width - 50, y: 0, width: 50, height: h)
         dismissButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 6)
         // Same size and spot as the back button in panel headers (36 pt circle).
-        let d: CGFloat = min(36, h - 6)
-        backCircle.frame = CGRect(x: 27 - d / 2, y: (h - d) / 2, width: d, height: d)
+        let d: CGFloat = min(34, h - 6)
+        backCircle.frame = CGRect(x: 14, y: (h - d) / 2, width: d, height: d)
+        backChevron.frame = backCircle.bounds
         backCircle.layer.cornerRadius = d / 2
         menuButton.sendSubviewToBack(backCircle)
         let right = dismissButton.isHidden ? bounds.width - 6 : dismissButton.frame.minX
@@ -179,7 +195,7 @@ final class SuggestionStrip: UIView {
         switch value {
         case .toolbar:
             kind = "toolbar"
-            signature = "toolbar|\(String(describing: clipChip))|\(showsFullAccessChip)|\(hiddenToolbarActions.count)"
+            signature = "toolbar|\(String(describing: clipChip))|\(clipThumbnail != nil)|\(showsFullAccessChip)|\(hiddenToolbarActions.count)"
         case .suggestions(let items):
             kind = "suggestions"
             signature = "suggestions|" + items.prefix(3).map { "\($0.text)\($0.isPrimary)\($0.isEmoji)\($0.isVerbatim)" }.joined(separator: "|")
@@ -202,13 +218,22 @@ final class SuggestionStrip: UIView {
         }
         lastSignature = signature
         shownSuggestionCount = 0
-        if kind != lastKind, Motion.enabled, window != nil {
+        if let slide = nextSlide, kind != lastKind, window != nil {
+            let push = CATransition()
+            push.type = Motion.enabled ? .push : .fade
+            push.subtype = slide
+            push.duration = Motion.enabled ? 0.22 : 0.12
+            push.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            content.layer.add(push, forKey: "fade")
+            dismissButton.layer.add(push, forKey: "fade")
+        } else if kind != lastKind, Motion.enabled, window != nil {
             let fade = CATransition()
             fade.type = .fade
             fade.duration = 0.16
             content.layer.add(fade, forKey: "fade")
             dismissButton.layer.add(fade, forKey: "fade")
         }
+        nextSlide = nil
         lastKind = kind
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         current = []
@@ -334,8 +359,11 @@ final class SuggestionStrip: UIView {
         case .preview(let text, let isImage):
             let flat = text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
             config.title = isImage ? "Copied image" : flat
-            config.subtitle = isImage ? "Tap to copy it back" : "Tap to paste"
-            if isImage { config.image = Glass.symbol("photo", size: 14); config.imagePadding = 6 }
+            config.subtitle = isImage ? "On your clipboard, ready to paste" : "Tap to paste"
+            if isImage {
+                config.image = clipThumbnail.map { Self.roundedThumbnail($0, height: 30) } ?? Glass.symbol("photo", size: 14)
+                config.imagePadding = 8
+            }
             action = UIAction { [weak self] _ in self?.onPasteChip?() }
         case .secure(let kind):
             config.title = kind
@@ -347,6 +375,22 @@ final class SuggestionStrip: UIView {
         let button = UIButton(configuration: config, primaryAction: action)
         button.accessibilityLabel = config.title.map { "Paste " + $0 }
         return button
+    }
+
+    /// The copied picture as a small rounded tile, drawn as-is (not tinted like a symbol).
+    private static func roundedThumbnail(_ image: UIImage, height: CGFloat) -> UIImage {
+        let ratio = image.size.height > 0 ? image.size.width / image.size.height : 1
+        let size = CGSize(width: min(max(height * ratio, height * 0.6), height * 1.8), height: height)
+        let rendered = UIGraphicsImageRenderer(size: size).image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            UIBezierPath(roundedRect: rect, cornerRadius: 6).addClip()
+            // Fill the tile, cropping the longer side.
+            let scale = max(size.width / image.size.width, size.height / image.size.height)
+            let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+                                  width: drawn.width, height: drawn.height))
+        }
+        return rendered.withRenderingMode(.alwaysOriginal)
     }
 
     private func chip(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
@@ -406,6 +450,11 @@ final class SuggestionStrip: UIView {
         let weight: UIFont.Weight = item.isPrimary ? (theme.isNative ? .medium : .semibold) : .regular
         b.titleLabel?.font = item.isEmoji ? .systemFont(ofSize: 24) : .systemFont(ofSize: 17, weight: weight)
         b.accessibilityLabel = item.text
+    }
+
+    @objc private func swiped(_ g: UISwipeGestureRecognizer) {
+        guard !menuExpanded else { return }
+        onSwipe?(g.direction)
     }
 
     @objc private func menuHeld(_ g: UILongPressGestureRecognizer) {

@@ -73,6 +73,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// What the keys were last built from; rebuilding with the same inputs is skipped.
     private var builtLayout: LayoutSignature?
     private var suggestionsPending = false
+    /// The user swiped the suggestion bar over to the toolbar; it stays until they type again.
+    private var toolbarPinned = false
     /// Whether the current theme was resolved for a dark field; fields can ask for a dark keyboard on their own.
     private var themeIsDark: Bool?
 
@@ -134,6 +136,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         staleFieldAppearance = nil
+        toolbarPinned = false
         // Without an App Group (free developer accounts), pick up changes made in the app.
         if hasFullAccess { SettingsSync.pull() }
         settings = KeyboardSettings.load()
@@ -235,7 +238,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private var isCompactHeight: Bool { traitCollection.verticalSizeClass == .compact }
     private var isPad: Bool { traitCollection.userInterfaceIdiom == .pad }
-    private var stripHeight: CGFloat { isCompactHeight ? 38 : 46 }
+    private var stripHeight: CGFloat { (isCompactHeight ? 38 : 46) - stripTrim }
+    /// From iOS 27.2, the system adds about 15 pt of its own glass above a third-party keyboard (measured
+    /// on an iPhone 16 Pro Max; iOS 27.0 adds none). The suggestion bar gives most of that back, so the
+    /// space above the keys looks the same. Bars with a text field on top keep their full height.
+    private let stripTrim: CGFloat = ProcessInfo.processInfo
+        .isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)) ? 10 : 0
     private var rowHeight: CGFloat {
         let base: CGFloat = isPad ? 64 : (isCompactHeight ? 40 : 54)
         return (base * settings.heightScale).rounded()
@@ -245,7 +253,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var rows = CGFloat(max(keyboardView.rows.count, 4))
         if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
-        if mode == .emojiSearch || mode == .composePrompt { h += 44 }
+        if mode == .emojiSearch || mode == .composePrompt { h += 44 + stripTrim }
         // Writing tools needs room for the header, chips, text and Replace without squeezing.
         if mode == .proofread || mode == .compose { h = max(h, stripHeight + 4 * rowHeight + 4) + 16 }
         return h
@@ -263,10 +271,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
         var top: CGFloat = 0
         if mode == .composePrompt, let bar = composeBar {
-            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
+            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + stripTrim + 44)
             top = bar.frame.maxY
         } else if mode == .emojiSearch, let bar = searchBar {
-            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
+            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + stripTrim + 44)
             top = bar.frame.maxY
         } else if !strip.isHidden {
             strip.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight)
@@ -472,6 +480,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if strip.clipChip != nil, mode == .keys {
             switch event {
             case .insert, .space, .delete, .deleteWord, .deleteWords, .returnKey, .glide: clearClipChip(markUsed: true)
+            default: break
+            }
+        }
+        // Typing brings the suggestions back after the bar was swiped to the toolbar.
+        if toolbarPinned {
+            switch event {
+            case .insert, .space, .delete, .deleteWord, .deleteWords, .returnKey, .glide: toolbarPinned = false
             default: break
             }
         }
@@ -843,6 +858,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         guard mode == .keys || mode == .menu else { return }
         if deletePreviewActive { return }
         if mode == .menu { strip.show(.message("Tools")); return }
+        if toolbarPinned { strip.show(.toolbar); return }
         // Saved cards in card fields (or when picked from the tools menu).
         if settings.autofill, !(proxy.isSecureTextEntry ?? false), showCardsOnce || Self.isCardField(proxy.textContentType) {
             let cardOffers = AutoFillSuggester.cardOffers(cards: savedCards, contentType: proxy.textContentType,
@@ -1049,6 +1065,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func wireStrip() {
         strip.onSuggestion = { [weak self] s in self?.pick(s) }
         strip.onSuggestionTouchDown = { [weak self] in self?.panelFeedback() }
+        strip.onSwipe = { [weak self] direction in
+            guard let self, self.mode == .keys else { return }
+            if direction == .left, !self.toolbarPinned {
+                self.toolbarPinned = true
+                self.strip.nextSlide = .fromRight
+            } else if direction == .right, self.toolbarPinned {
+                self.toolbarPinned = false
+                self.strip.nextSlide = .fromLeft
+            } else {
+                return
+            }
+            self.panelFeedback()
+            self.updateSuggestions()
+        }
         strip.onLongPress = { [weak self] s in
             guard let self, !s.isEmoji, !s.isVerbatim else { return }
             self.strip.show(.confirmRemove(s.text))
@@ -1072,6 +1102,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         strip.onToolbar = { [weak self] action in self?.perform(action) }
         strip.onPasteChip = { [weak self] in
             guard let self, let clip = self.recentClip else { return }
+            if clip.item.isImage {
+                // It's already on the clipboard, and keyboards can only type text: say how to paste it.
+                self.clearClipChip()
+                self.flash("Long-press the text field and tap Paste")
+                return
+            }
             self.useClip(clip.item)
         }
         strip.onClipPermission = { [weak self] in
@@ -1669,8 +1705,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 // Saving it already read the text; keep that so the suggestion doesn't read it again.
                 rememberClipText(captured.text, count: count)
             }
+            if let captured, captured.isImage {
+                // This copy's picture, so the chip never shows an older saved image.
+                defaults.set(count, forKey: Self.clipImageCountKey)
+                defaults.set(captured.id.uuidString, forKey: Self.clipImageIDKey)
+            }
             (panel as? ClipboardPanel)?.reload(enabled: settings.clipboard, hasFullAccess: hasFullAccess)
             strip.clipChip = nil
+            strip.clipThumbnail = nil
         }
         let fresh = now - defaults.double(forKey: Self.noticedAtKey) < Self.chipLifetime
         let unused = count != defaults.integer(forKey: Self.usedCountKey)
@@ -1682,10 +1724,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 count = board.changeCount
                 defaults.set(count, forKey: Self.seenCountKey)
                 recentClip = (ClipboardItem(text: text), Date())
+                strip.clipThumbnail = nil
                 strip.clipChip = .preview(text, isImage: false)
-            } else if board.hasImages, settings.clipboard, let saved = ClipboardStore.load().first, saved.isImage {
+            } else if board.hasImages, settings.clipboard, defaults.integer(forKey: Self.clipImageCountKey) == count,
+                      let id = defaults.string(forKey: Self.clipImageIDKey),
+                      let saved = ClipboardStore.load().first(where: { $0.id.uuidString == id }) {
                 recentClip = (saved, Date())
+                // Show the picture itself, like the iOS keyboard (the saved copy, so no extra clipboard read).
+                strip.clipThumbnail = ClipboardStore.cachedThumbnail(for: saved)
                 strip.clipChip = .preview("", isImage: true)
+                if strip.clipThumbnail == nil {
+                    ClipboardStore.loadThumbnail(for: saved, maxSide: 120) { [weak self] image in
+                        guard let self, self.recentClip?.item.id == saved.id, let image else { return }
+                        self.strip.clipThumbnail = image
+                        if self.mode == .keys { self.updateSuggestions() }
+                    }
+                }
             } else {
                 recentClip = nil
                 strip.clipChip = .secure(board.hasURLs ? "Copied link" : board.hasImages ? "Copied image" : "Copied text")
@@ -1701,6 +1755,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // iOS shows its "pasted from…" notice every time the clipboard is read, so each copy is read at most
     // once: the text is kept (in the keyboard's own storage) until the next copy, or until it's used or expires.
+    private static let clipImageCountKey = "clipImageChangeCount"
+    private static let clipImageIDKey = "clipImageID"
     private static let clipTextCountKey = "clipTextChangeCount"
     private static let clipTextKey = "clipText"
 
@@ -1730,6 +1786,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         recentClip = nil
         clipChipDate = nil
         strip.clipChip = nil
+        strip.clipThumbnail = nil
         if markUsed { forgetClipText() }
         if mode == .keys { updateSuggestions() }
     }
