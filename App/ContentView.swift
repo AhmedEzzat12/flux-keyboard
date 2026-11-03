@@ -309,7 +309,7 @@ struct LanguagesView: View {
             } header: {
                 Text("Keyboard languages")
             } footer: {
-                Text("With more than one language, the key next to \(Image(systemName: "face.smiling")) switches between them (it shows the other language, like “ع” or “EN”).")
+                Text("With more than one language, the key beside 123 switches between them. It shows the language it switches to, like “ع” or “EN”.")
             }
 
             if enabled.contains(.arabic) {
@@ -410,7 +410,8 @@ struct PreferencesView: View {
             }
 
             Section {
-                KeySizePreview(heightScale: heightScale, widthScale: keyWidthScale, textScale: keyTextScale)
+                KeySizePreview(heightScale: heightScale, widthScale: keyWidthScale, textScale: keyTextScale,
+                               numberRow: numberRow ? NumberRowSize(rawValue: numberRowSize) ?? .compact : nil)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 LabeledContent("Key height") {
@@ -498,11 +499,14 @@ private struct KeySizePreview: View {
     let heightScale: Double
     let widthScale: Double
     let textScale: Double
+    /// The number row's size when it's turned on, like on the real keyboard.
+    var numberRow: NumberRowSize? = nil
     @Environment(\.colorScheme) private var scheme
 
     private var rowHeight: CGFloat { (54 * heightScale).rounded() }
     private let stripHeight: CGFloat = 46
-    private var totalHeight: CGFloat { stripHeight + rowHeight * 4 + 4 }
+    private var numberRowHeight: CGFloat { numberRow.map { (rowHeight * $0.scale).rounded() } ?? 0 }
+    private var totalHeight: CGFloat { stripHeight + numberRowHeight + rowHeight * 4 + 4 }
 
     private struct PKey: Identifiable {
         let id = UUID()
@@ -515,7 +519,8 @@ private struct KeySizePreview: View {
 
     private var rows: [[PKey]] {
         let letters = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { $0.map { PKey(label: String($0)) } }
-        return [
+        let digits = numberRow == nil ? [] : [Array("1234567890").map { PKey(label: String($0)) }]
+        return digits + [
             letters[0],
             letters[1],
             [PKey(symbol: "shift", width: 1.5, special: true)] + letters[2] + [PKey(symbol: "delete.left", width: 1.5, special: true)],
@@ -540,10 +545,11 @@ private struct KeySizePreview: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .frame(height: stripHeight)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     let units = max(row.reduce(0) { $0 + $1.width }, 10)
+                    let height = numberRow != nil && index == 0 ? numberRowHeight : rowHeight
                     HStack(spacing: 0) {
-                        ForEach(row) { key in keyView(key, width: area / units * key.width) }
+                        ForEach(row) { key in keyView(key, width: area / units * key.width, rowHeight: height) }
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -556,9 +562,10 @@ private struct KeySizePreview: View {
         .animation(.snappy(duration: 0.18), value: heightScale)
         .animation(.snappy(duration: 0.18), value: textScale)
         .animation(.snappy(duration: 0.18), value: widthScale)
+        .animation(.snappy(duration: 0.18), value: numberRow)
     }
 
-    private func keyView(_ key: PKey, width: CGFloat) -> some View {
+    private func keyView(_ key: PKey, width: CGFloat, rowHeight: CGFloat) -> some View {
         let v: CGFloat = rowHeight > 48 ? 5.5 : 4
         let capHeight = rowHeight - v * 2
         let fill: Color = key.accent ? .accentColor
@@ -566,6 +573,8 @@ private struct KeySizePreview: View {
         let isLetter = key.symbol == nil && key.label.count == 1 && key.label != "."
         let base: CGFloat = key.symbol != nil ? 19 : (isLetter ? 25.5 : 16.5)
         var size = min(base * textScale, capHeight * 0.82)
+        // Short (compact) number row: smaller digits, like the keyboard.
+        if capHeight < 36, isLetter { size = min(size, 20 * textScale) }
         if isLetter {
             let capWidth = width - KeySize.horizontalInset(slotWidth: width, widthScale: widthScale) * 2
             size = min(size, (capWidth - 4) / 0.95)

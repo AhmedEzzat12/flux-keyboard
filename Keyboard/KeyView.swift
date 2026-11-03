@@ -220,11 +220,11 @@ final class KeyView: UIView {
             label.frame = label.frame.offsetBy(dx: 0, dy: -1.5)
         }
         iconView.frame = frame
-        // Corner hints grow a little with the key text, and are hidden on keys too short to fit them
-        // without touching the letter.
+        // Corner hints grow a little with the key text, and are hidden on keys too short or too narrow
+        // (one-handed mode, narrow key width) to fit them without touching the letter.
         let hintSize = min(max(9.5 * textScale, 8.5), 12)
         if hintLabel.font.pointSize != hintSize { hintLabel.font = .systemFont(ofSize: hintSize, weight: .medium) }
-        hintLabel.isHidden = key.hint == nil || frame.height < 36
+        hintLabel.isHidden = key.hint == nil || frame.height < 36 || frame.width < 30   // short or narrow keys
         hintLabel.frame = CGRect(x: frame.minX, y: frame.minY + 2, width: frame.width - 4, height: hintSize + 2)
         captionLabel.frame = CGRect(x: frame.minX, y: frame.maxY - 16, width: frame.width - 8, height: 13)
     }
