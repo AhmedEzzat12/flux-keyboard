@@ -367,7 +367,7 @@ struct PreferencesView: View {
     @AppStorage(SettingKey.keyPopup, store: AppGroup.defaults) private var keyPopup = true
     @AppStorage(SettingKey.selectAllShortcut, store: AppGroup.defaults) private var selectAllShortcut = true
     @AppStorage(SettingKey.sound, store: AppGroup.defaults) private var sound = false
-    @AppStorage(SettingKey.animations, store: AppGroup.defaults) private var animations = true
+    @AppStorage(SettingKey.animations, store: AppGroup.defaults) private var animations = false
     @AppStorage(SettingKey.haptics, store: AppGroup.defaults) private var haptics = true
     @AppStorage(SettingKey.hapticStrength, store: AppGroup.defaults) private var hapticStrength = 0
     @AppStorage(SettingKey.longPressDelay, store: AppGroup.defaults) private var longPressDelay = 0.3

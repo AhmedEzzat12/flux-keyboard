@@ -754,6 +754,8 @@ enum EditAction {
 
 final class TextEditPanel: UIView {
     var onAction: ((EditAction) -> Void)?
+    /// Haptic and click for each press (and each auto-repeat step), like the keys.
+    var onFeedback: ((EditAction) -> Void)?
     var onBack: (() -> Void)?
     private var repeatTimer: Timer?
     private var header: PanelHeader!
@@ -800,10 +802,12 @@ final class TextEditPanel: UIView {
             let b = UIButton(configuration: c)
             b.accessibilityLabel = title ?? symbol
             b.addAction(UIAction { [weak self] _ in
+                self?.onFeedback?(action)
                 self?.onAction?(action)
                 guard repeats else { return }
                 self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
                     self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { [weak self] _ in
+                        self?.onFeedback?(action)
                         self?.onAction?(action)
                     }
                 }

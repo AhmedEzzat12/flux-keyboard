@@ -1225,6 +1225,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if allSelected { p.setAllSelected(true) }
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onAction = { [weak self] a in self?.edit(a) }
+            p.onFeedback = { [weak self] a in self?.panelFeedback(delete: a == .delete || a == .deleteWord || a == .cut) }
             panel = p
         case .composePrompt:
             page = .letters

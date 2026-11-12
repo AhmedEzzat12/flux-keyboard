@@ -203,7 +203,7 @@ struct KeyboardSettings: Equatable {
         SettingKey.arabicDigits: true,
         SettingKey.clipboardRetention: 168,
         SettingKey.numberRowSize: NumberRowSize.compact.rawValue,
-        SettingKey.animations: true,
+        SettingKey.animations: false,
         SettingKey.autofill: true,
         SettingKey.selectAllShortcut: true,
     ]
