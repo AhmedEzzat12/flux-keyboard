@@ -64,8 +64,9 @@ enum WritingTask: String, CaseIterable {
                 "becomes Could you send me the report today? " + common
         case .expand:
             return "Rewrite my message with a little more detail and politeness so it reads more fully. Do not invent " +
-                "facts. Example: <text>send me the report</text> becomes Could you send me the report when you have " +
-                "a moment? Thanks a lot for your help. " + common
+                "facts, and do not add a thank-you or sign-off that isn't in my message. Example: <text>send me the " +
+                "report</text> becomes Could you please send me the report when you have a moment? It would be really " +
+                "helpful to have it. " + common
         case .emojify:
             return "Add a few fitting emoji to my message. Do not change, remove or reorder any words. Example: " +
                 "<text>Happy birthday! Have a great day</text> becomes Happy birthday! 🎉 Have a great day 🥳 " + common
@@ -78,7 +79,7 @@ enum WritingTask: String, CaseIterable {
         case .proofread: return 0.6...1.5
         case .friendly, .professional: return 0.35...2.5
         case .concise: return 0.15...1.05
-        case .expand: return 0.95...4.0
+        case .expand: return 0.95...6.0
         case .emojify: return 1.0...1.8
         }
     }
@@ -155,7 +156,7 @@ enum Proofreader {
             // Naming the language explicitly stops the small model from drifting into another one.
             var instructions = task.instructions
             if let name = languageName(of: core) { instructions += " The text is in \(name). Write only in \(name)." }
-            for _ in 0..<2 {
+            for _ in 0..<(task == .expand ? 3 : 2) {
                 do {
                     let session = LanguageModelSession(instructions: instructions)
                     let response = try await session.respond(to: "<text>\(core)</text>")
@@ -203,7 +204,7 @@ enum Proofreader {
         let slack: Double
         switch task {
         case .proofread, .concise: slack = 0
-        case .expand: slack = 180
+        case .expand: slack = 300
         case .emojify: slack = 30
         default: slack = 90
         }
@@ -217,6 +218,7 @@ enum Proofreader {
         case .proofread: break
         case .emojify: if !keepsKeyWords(of: input, in: output, fraction: 0.9) { return false }
         case .concise: if !keepsKeyWords(of: input, in: output, fraction: 0.3) { return false }
+        case .expand: if !keepsKeyWords(of: input, in: output, fraction: 0.4) { return false }
         default: if !keepsKeyWords(of: input, in: output, fraction: 0.5) { return false }
         }
         return true
