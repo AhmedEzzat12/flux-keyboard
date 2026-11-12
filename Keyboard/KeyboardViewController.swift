@@ -270,7 +270,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var rows = CGFloat(max(keyboardView.rows.count, 4))
         if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
-        if mode == .emojiSearch || mode == .composePrompt { h += 44 }
+        if mode == .emojiSearch { h += 44 }
         // Like iOS, the emoji keyboard grows a little so five rows of emoji fit (not in landscape, where
         // height is scarce and the grid shows fewer rows).
         if mode == .emoji && !isCompactHeight { h += 28 }
@@ -283,12 +283,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func layoutViews() {
         let b = root.bounds
-        heightConstraint?.constant = keyboardHeight
+        let want = keyboardHeight
+        heightConstraint?.constant = want
+        // On a first opening iOS slides the keyboard up at its own shorter default height before applying ours.
+        // Rather than an empty backdrop for those frames, lay the keys out at their final size pinned to the
+        // bottom (the toolbar row is still off the top) so the height change only uncovers the toolbar.
+        let early = !revealedThisOpening && b.height > 100 && b.height < want - 1
+        let L = early ? CGRect(x: 0, y: b.height - want, width: b.width, height: want) : b
         if !revealedThisOpening {
-            if abs(b.height - keyboardHeight) < 1 {
+            if abs(b.height - want) < 1 {
                 revealKeys()
             } else {
-                for v in [strip, keyboardView, oneHandedColumn] as [UIView] { v.alpha = 0 }
+                strip.alpha = 0
+                for v in [keyboardView, oneHandedColumn] as [UIView] { v.alpha = early ? 1 : 0 }
             }
         }
         popupLayer.frame = b
@@ -296,18 +303,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         strip.isHidden = fullPanel || mode == .emojiSearch || mode == .composePrompt
         keyboardView.isHidden = fullPanel || mode == .menu
 
-        var top: CGFloat = 0
+        var top = L.minY
         if mode == .composePrompt, let bar = composeBar {
-            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
+            bar.frame = CGRect(x: 0, y: L.minY, width: b.width, height: stripHeight)
             top = bar.frame.maxY
         } else if mode == .emojiSearch, let bar = searchBar {
-            bar.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight + 44)
+            bar.frame = CGRect(x: 0, y: L.minY, width: b.width, height: stripHeight + 44)
             top = bar.frame.maxY
         } else if !strip.isHidden {
-            strip.frame = CGRect(x: 0, y: 0, width: b.width, height: stripHeight)
-            top = stripHeight
+            strip.frame = CGRect(x: 0, y: L.minY, width: b.width, height: stripHeight)
+            top = strip.frame.maxY
         }
-        let keysFrame = CGRect(x: 0, y: top, width: b.width, height: b.height - top - 4)
+        let keysFrame = CGRect(x: 0, y: top, width: b.width, height: L.maxY - top - 4)
         if oneHanded != .off && mode != .emojiSearch && !isPad {
             let width = (b.width * 0.82).rounded()
             let side = b.width - width
@@ -1245,11 +1252,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let bar = ComposeBar(theme: theme)
             bar.onClose = { [weak self] in self?.setMode(.keys) }
             bar.onWrite = { [weak self] in self?.startCompose() }
-            bar.onExample = { [weak self] example in
-                self?.composeQuery = example
-                self?.composeCursor = example.count
-                self?.startCompose()
-            }
+            bar.onPaste = { [weak self] text in self?.pasteIntoPrompt(text) }
+            bar.showsPaste = hasFullAccess && UIPasteboard.general.hasStrings
             bar.onPlaceCursor = { [weak self] index in
                 self?.composeCursor = index
                 self?.refreshComposeBar()
@@ -1304,6 +1308,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         composeQuery.insert(contentsOf: text, at: i)
         composeCursor += text.count
         refreshComposeBar()
+    }
+
+    /// Puts pasted text into the Write prompt at the caret, as one line.
+    private func pasteIntoPrompt(_ text: String) {
+        let line = text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return }
+        composeInsert(String(line.prefix(500)))
+        if shift == .on { shift = .off; rebuild() }
     }
 
     private func refreshComposeBar() {

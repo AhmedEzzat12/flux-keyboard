@@ -6,15 +6,6 @@ import FoundationModels
 /// Writes new text from an instruction ("email my manager asking for Friday off") with Apple's
 /// on-device model, streaming the draft as it's generated.
 enum Composer {
-    static let examples = [
-        "Email asking for a day off",
-        "Reply politely declining",
-        "Thank-you message",
-        "Happy birthday wish",
-        "Apologize for being late",
-        "رسالة شكر لصديق",
-    ]
-
     static var isAvailable: Bool {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
@@ -83,8 +74,13 @@ enum Composer {
 final class ComposeBar: UIView {
     var onClose: (() -> Void)?
     var onWrite: (() -> Void)?
-    var onExample: ((String) -> Void)?
     var onPlaceCursor: ((Int) -> Void)?
+    /// Gets the clipboard text for the prompt (the prompt is drawn by the keyboard, so iOS's Paste menu can't reach it).
+    /// It goes through the system paste control: iOS silently refuses a keyboard's own clipboard reads unless the copy
+    /// is very recent, but a tap on UIPasteControl counts as the user pasting.
+    var onPaste: ((String) -> Void)?
+    var showsPaste = false { didSet { pasteButton.isHidden = !showsPaste } }
+    private let pasteButton: UIPasteControl
     private let field: PromptField
     private let writeButton: UIButton
     private let theme: KeyboardTheme
@@ -101,14 +97,17 @@ final class ComposeBar: UIView {
         write.baseForegroundColor = theme.accentText
         write.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 13)
         writeButton = UIButton(configuration: write)
+        let pasteConfig = UIPasteControl.Configuration()
+        pasteConfig.displayMode = .iconOnly
+        pasteConfig.cornerStyle = .capsule
+        pasteConfig.baseBackgroundColor = theme.accent
+        pasteConfig.baseForegroundColor = theme.accentText
+        pasteButton = UIPasteControl(configuration: pasteConfig)
         super.init(frame: .zero)
+        pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ["public.plain-text", "public.url"])
         writeButton.addAction(UIAction { [weak self] _ in self?.onWrite?() }, for: .touchUpInside)
 
-        var close = UIButton.Configuration.plain()
-        close.image = Glass.symbol("xmark", size: 15, weight: .semibold)
-        close.baseForegroundColor = theme.stripText
-        let closeButton = UIButton(configuration: close, primaryAction: UIAction { [weak self] _ in self?.onClose?() })
-        closeButton.accessibilityLabel = "Close"
+        let closeButton = RoundPanelButton(symbol: "xmark", label: "Close", theme: theme) { [weak self] in self?.onClose?() }
 
         let pill = UIView()
         pill.backgroundColor = theme.key
@@ -121,7 +120,11 @@ final class ComposeBar: UIView {
         icon.tintColor = theme.accent
         icon.setContentHuggingPriority(.required, for: .horizontal)
         field.onTapIndex = { [weak self] index in self?.onPlaceCursor?(index) }
-        let inner = UIStackView(arrangedSubviews: [icon, field])
+        pasteButton.target = self
+        pasteButton.isHidden = true
+        pasteButton.setContentHuggingPriority(.required, for: .horizontal)
+        pasteButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let inner = UIStackView(arrangedSubviews: [icon, field, pasteButton])
         inner.spacing = 8
         inner.alignment = .center
         inner.translatesAutoresizingMaskIntoConstraints = false
@@ -135,55 +138,33 @@ final class ComposeBar: UIView {
         top.spacing = 6
         top.alignment = .center
 
-        let scroll = PanelScrollView()
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.prepareForKeyboard()
-        let chips = UIStackView()
-        chips.spacing = 6
-        chips.alignment = .center
-        chips.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(chips)
-        for example in Composer.examples {
-            var c = UIButton.Configuration.filled()
-            c.title = example
-            c.cornerStyle = .capsule
-            c.baseBackgroundColor = theme.key.withAlphaComponent(0.7)
-            c.baseForegroundColor = theme.keyText
-            c.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
-            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-                var a = $0; a.font = .systemFont(ofSize: 13); return a
-            }
-            chips.addArrangedSubview(UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in
-                self?.onExample?(example)
-            }))
-        }
-
-        for v in [top, scroll] as [UIView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
+        top.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(top)
         NSLayoutConstraint.activate([
-            closeButton.widthAnchor.constraint(equalToConstant: 36),
             pill.heightAnchor.constraint(equalToConstant: 36),
             inner.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 12),
             inner.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -12),
             inner.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
-            top.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            top.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            top.centerYAnchor.constraint(equalTo: centerYAnchor),
+            top.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             top.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 6),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
-            chips.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8),
-            chips.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
-            chips.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            chips.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            chips.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        guard let provider = itemProviders.first else { return }
+        let deliver: (String?) -> Void = { [weak self] text in
+            guard let text, !text.isEmpty else { return }
+            DispatchQueue.main.async { self?.onPaste?(text) }
+        }
+        if provider.canLoadObject(ofClass: String.self) {
+            _ = provider.loadObject(ofClass: String.self) { text, _ in deliver(text) }
+        } else if provider.canLoadObject(ofClass: URL.self) {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in deliver(url?.absoluteString) }
+        }
+    }
 
     func update(query: String, cursor: Int) {
         field.set(text: query, cursor: cursor)
