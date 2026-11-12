@@ -22,7 +22,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.ahmedsalama.flux</string>
+			<string>com.zod.flux</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>fluxkeyboard</string>
@@ -32,7 +32,9 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>FluxKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)com.ahmedsalama.flux.shared</string>
+	<string>$(AppIdentifierPrefix)com.zod.flux.shared</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlocks your saved cards before Flux fills or shows them.</string>
 	<key>UIApplicationSceneManifest</key>

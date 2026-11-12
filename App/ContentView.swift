@@ -134,7 +134,7 @@ final class SetupStatus: ObservableObject {
     func refresh() {
         // iOS lists enabled keyboards (by bundle ID) in the global AppleKeyboards preference.
         let keyboards = UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String] ?? []
-        keyboardAdded = keyboards.contains { $0.hasPrefix("com.ahmedsalama.flux") }
+        keyboardAdded = keyboards.contains { $0.hasPrefix("com.zod.flux") }
         // The keyboard records this in the shared container, which it can only reach with Full Access.
         fullAccessConfirmed = AppGroup.defaults.double(forKey: SettingKey.fullAccessSeen) > 0
     }

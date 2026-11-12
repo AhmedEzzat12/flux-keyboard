@@ -11,8 +11,8 @@ import UIKit
 /// pasteboard's change count and a digest of what it last published or applied, and skips the reads
 /// when neither has changed.
 enum SettingsSync {
-    private static let pasteboardName = UIPasteboard.Name("com.ahmedsalama.flux.sync")
-    private static let type = "com.ahmedsalama.flux.settings"
+    private static let pasteboardName = UIPasteboard.Name("com.zod.flux.sync")
+    private static let type = "com.zod.flux.settings"
     /// When this side last published or applied a snapshot.
     private static let localDateKey = "syncSnapshotDate"
     /// The sync pasteboard's change count when this side last read or wrote it.

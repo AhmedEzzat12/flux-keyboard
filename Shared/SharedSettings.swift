@@ -4,7 +4,7 @@ import UIKit
 /// through an App Group. The keyboard can only read them when the user has
 /// granted "Allow Full Access"; otherwise it falls back to defaults.
 enum AppGroup {
-    static let id = "group.com.ahmedsalama.flux"
+    static let id = "group.com.zod.flux"
 
     static let defaults: UserDefaults = UserDefaults(suiteName: id) ?? .standard
 

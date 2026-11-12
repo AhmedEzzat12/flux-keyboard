@@ -1,6 +1,6 @@
 name: FluxKeyboard
 options:
-  bundleIdPrefix: com.ahmedsalama.flux
+  bundleIdPrefix: com.zod.flux
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
@@ -10,6 +10,7 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: TY4UW6A985
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     FLUX_ENT_SUFFIX: ""
@@ -22,11 +23,12 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Flux Keyboard
-        FluxKeychainGroup: $(AppIdentifierPrefix)com.ahmedsalama.flux.shared
+        FluxKeychainGroup: $(AppIdentifierPrefix)com.zod.flux.shared
         NSFaceIDUsageDescription: Unlocks your saved cards before Flux fills or shows them.
         CFBundleURLTypes:
-          - CFBundleURLName: com.ahmedsalama.flux
+          - CFBundleURLName: com.zod.flux
             CFBundleURLSchemes: [fluxkeyboard]
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -34,7 +36,7 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ahmedsalama.flux
+        PRODUCT_BUNDLE_IDENTIFIER: com.zod.flux
         # FLUX_ENT_SUFFIX=-free selects Keychain-only entitlements for free developer accounts.
         CODE_SIGN_ENTITLEMENTS: App/FluxKeyboard$(FLUX_ENT_SUFFIX).entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -49,7 +51,7 @@ targets:
       path: Keyboard/Info.plist
       properties:
         CFBundleDisplayName: Flux
-        FluxKeychainGroup: $(AppIdentifierPrefix)com.ahmedsalama.flux.shared
+        FluxKeychainGroup: $(AppIdentifierPrefix)com.zod.flux.shared
         NSFaceIDUsageDescription: Unlocks your saved card before Flux fills it in.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
@@ -61,5 +63,5 @@ targets:
             RequestsOpenAccess: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ahmedsalama.flux.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: com.zod.flux.keyboard
         CODE_SIGN_ENTITLEMENTS: Keyboard/FluxKeyboardExtension$(FLUX_ENT_SUFFIX).entitlements

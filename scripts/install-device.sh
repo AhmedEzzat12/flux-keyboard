@@ -49,5 +49,5 @@ echo "Installing..."
 xcrun devicectl device install app --device "$DEVICE" \
   "build/Device/Build/Products/$CONFIG-iphoneos/FluxKeyboard.app" >/dev/null
 
-xcrun devicectl device process launch --device "$DEVICE" com.ahmedsalama.flux >/dev/null
+xcrun devicectl device process launch --device "$DEVICE" com.zod.flux >/dev/null
 echo "Installed and launched Flux Keyboard."

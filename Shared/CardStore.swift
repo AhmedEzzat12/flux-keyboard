@@ -32,10 +32,10 @@ enum CardStore {
         }
     }
 
-    private static let service = "com.ahmedsalama.flux.cards"
+    private static let service = "com.zod.flux.cards"
     private static let summariesAccount = "summaries"
 
-    /// "TEAMID.com.ahmedsalama.flux.shared", from Info.plist; nil falls back to the app's own keychain.
+    /// "TEAMID.com.zod.flux.shared", from Info.plist; nil falls back to the app's own keychain.
     static var accessGroup: String? {
         guard let g = Bundle.main.object(forInfoDictionaryKey: "FluxKeychainGroup") as? String, !g.isEmpty,
               !g.hasPrefix("$(") else { return nil }
