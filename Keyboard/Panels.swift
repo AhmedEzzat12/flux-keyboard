@@ -2,6 +2,32 @@ import UIKit
 
 // MARK: - Shared header
 
+/// A round 34 pt button in the key color (like iOS panel back buttons) that also takes touches up to 14 pt
+/// outside its circle, so it stays easy to hit near the keyboard's large rounded top corners.
+final class RoundPanelButton: UIButton {
+    init(symbol: String, label: String, theme: KeyboardTheme, action: @escaping () -> Void) {
+        super.init(frame: .zero)
+        var c = UIButton.Configuration.filled()
+        c.image = Glass.symbol(symbol, size: 15, weight: .semibold)
+        c.cornerStyle = .capsule
+        c.baseBackgroundColor = theme.key
+        c.baseForegroundColor = theme.keyText
+        configuration = c
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = theme.isDark ? 0.35 : 0.15
+        layer.shadowRadius = 0
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        accessibilityLabel = label
+        addAction(UIAction { _ in action() }, for: .touchUpInside)
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: 34), heightAnchor.constraint(equalToConstant: 34)])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -14, dy: -14).contains(point)
+    }
+}
+
 final class PanelHeader: UIView {
     let backButton = UIButton(type: .system)
     let titleLabel = UILabel()
@@ -981,16 +1007,15 @@ final class ProofreadPanel: UIView {
         replace.baseForegroundColor = theme.accentText
         replace.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 18)
         replaceButton = UIButton(configuration: replace)
+        replaceButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        replaceButton.setContentHuggingPriority(.required, for: .horizontal)
         super.init(frame: .zero)
         replaceButton.isEnabled = false
         replaceButton.addAction(UIAction { [weak self] _ in self?.onReplace?() }, for: .touchUpInside)
 
         // Top row: back, then the style chips.
-        var back = UIButton.Configuration.plain()
-        back.image = Glass.symbol("chevron.backward", size: 17, weight: .semibold)
-        back.baseForegroundColor = theme.stripText
-        let backButton = UIButton(configuration: back, primaryAction: UIAction { [weak self] _ in self?.onBack?() })
-        backButton.accessibilityLabel = "Back"
+        // Clear of the keyboard's rounded corner, where touches often don't register (same as PanelHeader).
+        let backButton = RoundPanelButton(symbol: "chevron.backward", label: "Back", theme: theme) { [weak self] in self?.onBack?() }
 
         let taskScroll = PanelScrollView()
         taskScroll.showsHorizontalScrollIndicator = false
@@ -1027,6 +1052,8 @@ final class ProofreadPanel: UIView {
         engineLabel.textColor = theme.stripText.withAlphaComponent(0.6)
         engineLabel.adjustsFontSizeToFitWidth = true
         engineLabel.minimumScaleFactor = 0.8
+        engineLabel.lineBreakMode = .byTruncatingTail
+        engineLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let center = UIStackView(arrangedSubviews: [spinner, statusLabel])
         center.axis = .vertical
@@ -1042,11 +1069,10 @@ final class ProofreadPanel: UIView {
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             backButton.centerYAnchor.constraint(equalTo: taskScroll.centerYAnchor),
-            backButton.widthAnchor.constraint(equalToConstant: 40),
             taskScroll.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            taskScroll.leadingAnchor.constraint(equalTo: backButton.trailingAnchor),
+            taskScroll.leadingAnchor.constraint(equalTo: backButton.trailingAnchor, constant: 8),
             taskScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             taskScroll.heightAnchor.constraint(equalToConstant: 40),
             taskBar.leadingAnchor.constraint(equalTo: taskScroll.contentLayoutGuide.leadingAnchor),
