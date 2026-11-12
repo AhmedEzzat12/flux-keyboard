@@ -55,9 +55,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
     private var showCardsOnce = false
     private var composeQuery = ""
-    private var composeCursor = 0
-    /// Select All in the Write prompt: the next key replaces (or delete clears) the whole prompt.
-    private var composeAllSelected = false
     private var composeDraft = ""
     private var composeJob: Task<Void, Never>?
     private var proofreadJob: Task<Void, Never>?
@@ -565,12 +562,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .emoji: setMode(.emoji)
         case .switchLanguage: switchLanguage()
         case .cursorBegan: strip.show(.message("◀  Move cursor  ▶"))
-        case .cursor(let n) where mode == .composePrompt:
-            // Right-to-left prompts move the other way, matching the finger.
-            let rtl = composeQuery.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-            composeCursor += rtl ? -n : n
-            composeAllSelected = false
-            refreshComposeBar()
+        case .cursor(let n) where activeField != nil:
+            // Right-to-left text moves the other way, matching the finger.
+            let f = activeField!
+            let rtl = (f.text ?? "").unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+            f.moveCaret(by: rtl ? -n : n)
         case .cursor(let n):
             proxy.adjustTextPosition(byCharacterOffset: n)
             if n != 0 { haptic?.impactOccurred(intensity: 0.4) }
@@ -608,14 +604,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func insert(_ text: String) {
-        if mode == .composePrompt {
-            composeInsert(text)
-            if shift == .on { shift = .off; rebuild() }
+        if let f = activeField {
+            f.insertText(text)
+            fieldChanged()
+            if mode == .composePrompt, shift == .on { shift = .off; rebuild() }
             return
         }
         if mode == .emojiSearch {
-            emojiQuery += text.lowercased()
-            refreshEmojiSearch()
             return
         }
         let isWordInput = text.count == 1 && Self.isWordChar(text.first!)
@@ -673,13 +668,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func space() {
-        if mode == .composePrompt {
-            composeInsert(" ")
-            return
-        }
-        if mode == .emojiSearch {
-            emojiQuery += " "
-            refreshEmojiSearch()
+        if let f = activeField {
+            f.insertText(" ")
+            fieldChanged()
             return
         }
         let now = Date().timeIntervalSince1970
@@ -722,19 +713,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func deleteBackward() {
-        if mode == .composePrompt {
-            if clearSelectedPrompt() { return }
-            if composeCursor > 0 {
-                let i = composeQuery.index(composeQuery.startIndex, offsetBy: composeCursor - 1)
-                composeQuery.remove(at: i)
-                composeCursor -= 1
-            }
-            refreshComposeBar()
-            return
-        }
-        if mode == .emojiSearch {
-            if !emojiQuery.isEmpty { emojiQuery.removeLast() }
-            refreshEmojiSearch()
+        if let f = activeField {
+            f.deleteBackward()
+            fieldChanged()
             return
         }
         let text = before
@@ -760,19 +741,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func deleteWord() {
-        if mode == .composePrompt {
-            if clearSelectedPrompt() { return }
-            // Delete the word before the caret (and the spaces after it).
-            let head = String(composeQuery.prefix(composeCursor))
-            let n = wordDeleteLength(in: head)
-            composeQuery = String(head.dropLast(n)) + composeQuery.dropFirst(composeCursor)
-            composeCursor -= n
-            refreshComposeBar()
-            return
-        }
-        if mode == .emojiSearch {
-            emojiQuery = ""
-            refreshEmojiSearch()
+        if let f = activeField {
+            // A selection goes in one press; otherwise the word before the caret (and the spaces after it).
+            let n = f.hasSelection ? 1 : wordDeleteLength(in: f.textBeforeCaret)
+            for _ in 0..<max(n, 1) { f.deleteBackward() }
+            fieldChanged()
             return
         }
         deleteWords(1)
@@ -1234,11 +1207,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.onCancel = { [weak self] in self?.setMode(.emoji) }
             bar.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
             bar.onTouchFeedback = { [weak self] in self?.panelFeedback() }
+            bar.onChange = { [weak self] in self?.fieldChanged() }
             matchThemeStyle(bar)
             root.addSubview(bar)
             searchBar = bar
             rebuild()
             refreshEmojiSearch()
+            bar.focus()
         case .clipboard:
             if settings.clipboard && hasFullAccess { ClipboardStore.captureIfChanged() }
             let p = ClipboardPanel(theme: theme, hasFullAccess: hasFullAccess, enabled: settings.clipboard)
@@ -1253,27 +1228,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             panel = p
         case .composePrompt:
             page = .letters
-            composeAllSelected = false
             if language != .arabic && composeQuery.isEmpty { shift = .on }
             let bar = ComposeBar(theme: theme)
             bar.onClose = { [weak self] in self?.setMode(.keys) }
             bar.onWrite = { [weak self] in self?.startCompose() }
-            bar.onPaste = { [weak self] text in self?.pasteIntoPrompt(text) }
-            bar.onSelectAll = { [weak self] in self?.composeAllSelected = true; self?.refreshComposeBar() }
-            bar.onCopy = { [weak self] in self?.copyPrompt(cut: false) }
-            bar.onCut = { [weak self] in self?.copyPrompt(cut: true) }
-            bar.canUseClipboard = hasFullAccess
-            bar.onPlaceCursor = { [weak self] index in
-                self?.composeAllSelected = false
-                self?.composeCursor = index
-                self?.refreshComposeBar()
-            }
-            composeCursor = min(composeCursor, composeQuery.count)
-            bar.update(query: composeQuery, cursor: composeCursor)
+            bar.onChange = { [weak self] in self?.fieldChanged() }
+            bar.update(query: composeQuery)
             matchThemeStyle(bar)
             root.addSubview(bar)
             composeBar = bar
             rebuild()
+            bar.focus()
         case .compose:
             let p = ComposePanel(theme: theme, prompt: composeQuery)
             p.onEditPrompt = { [weak self] in self?.setMode(.composePrompt) }
@@ -1309,46 +1274,29 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         }
         composeQuery = ""
-        composeCursor = 0
         setMode(.composePrompt)
     }
 
-    private func composeInsert(_ text: String) {
-        _ = clearSelectedPrompt(refresh: false)
-        let i = composeQuery.index(composeQuery.startIndex, offsetBy: composeCursor)
-        composeQuery.insert(contentsOf: text, at: i)
-        composeCursor += text.count
-        refreshComposeBar()
+    /// The real text field Flux's keys type into right now (Write prompt or emoji search), if any.
+    private var activeField: KeyboardTextField? {
+        switch mode {
+        case .composePrompt: return composeBar?.field
+        case .emojiSearch: return searchBar?.field
+        default: return nil
+        }
     }
 
-    /// Puts pasted text into the Write prompt at the caret, as one line.
-    private func pasteIntoPrompt(_ text: String) {
-        let line = text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        guard !line.isEmpty else { return }
-        composeInsert(String(line.prefix(500)))
-        if shift == .on { shift = .off; rebuild() }
-    }
-
-    private func refreshComposeBar() {
-        composeCursor = min(max(composeCursor, 0), composeQuery.count)
-        composeBar?.update(query: composeQuery, cursor: composeCursor, allSelected: composeAllSelected)
-    }
-
-    /// Clears the prompt if it's all selected; returns whether it did.
-    private func clearSelectedPrompt(refresh: Bool = true) -> Bool {
-        guard composeAllSelected else { return false }
-        composeAllSelected = false
-        composeQuery = ""
-        composeCursor = 0
-        if refresh { refreshComposeBar() }
-        return true
-    }
-
-    private func copyPrompt(cut: Bool) {
-        guard hasFullAccess, !composeQuery.isEmpty else { return }
-        UIPasteboard.general.string = composeQuery
-        ClipboardStore.markCurrentPasteboardSeen()
-        if cut { _ = clearSelectedPrompt() } else { composeAllSelected = false; refreshComposeBar() }
+    /// Reads the active field back after any edit, from a key or from the field's own edit menu.
+    private func fieldChanged() {
+        switch mode {
+        case .composePrompt:
+            composeQuery = composeBar?.field.text ?? ""
+            composeBar?.update(query: composeQuery)
+        case .emojiSearch:
+            emojiQuery = (searchBar?.field.text ?? "").lowercased()
+            refreshEmojiSearch()
+        default: break
+        }
     }
 
     private func startCompose() {
@@ -1914,22 +1862,22 @@ final class EmojiSearchBar: UIView {
     var onCancel: (() -> Void)?
     var onEmoji: ((String) -> Void)?
     var onTouchFeedback: (() -> Void)?
-    private let field: PromptField
+    var onChange: (() -> Void)?
+    /// A real text field, like the Write prompt; Flux's keys type into it.
+    let field: KeyboardTextField
     private let results = UIStackView()
     private let scroll = PanelScrollView()
     private let theme: KeyboardTheme
 
     init(theme: KeyboardTheme) {
         self.theme = theme
-        // Same field as the Write prompt: a real blinking caret instead of a "|" typed after the query.
-        field = PromptField(theme: theme, placeholder: "Search emoji")
+        field = KeyboardTextField(theme: theme, placeholder: "Search emoji")
         super.init(frame: .zero)
         let pill = UIView()
         pill.backgroundColor = theme.key
         pill.layer.cornerRadius = 17
         let icon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
         icon.tintColor = theme.keyText.withAlphaComponent(0.6)
-        field.isUserInteractionEnabled = false
         let cancel = UIButton(type: .system)
         cancel.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
         cancel.tintColor = theme.keyText.withAlphaComponent(0.5)
@@ -1941,6 +1889,7 @@ final class EmojiSearchBar: UIView {
         icon.setContentHuggingPriority(.required, for: .horizontal)
         cancel.setContentHuggingPriority(.required, for: .horizontal)
         cancel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        field.onChange = { [weak self] in self?.onChange?() }
         let row = UIStackView(arrangedSubviews: [icon, field, cancel])
         row.spacing = 8
         row.alignment = .center
@@ -1979,8 +1928,10 @@ final class EmojiSearchBar: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func focus() { field.becomeFirstResponder() }
+
     func update(query: String, results emoji: [String]) {
-        field.set(text: query, cursor: query.count)
+        if field.text != query { field.text = query }
         results.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if emoji.isEmpty, !query.isEmpty {
             let l = UILabel()

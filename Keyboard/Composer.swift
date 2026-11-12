@@ -74,25 +74,16 @@ enum Composer {
 final class ComposeBar: UIView {
     var onClose: (() -> Void)?
     var onWrite: (() -> Void)?
-    var onPlaceCursor: ((Int) -> Void)?
-    /// Edit menu actions. The prompt is drawn by the keyboard, not a real text field, so the bar itself answers
-    /// iOS's Select All / Cut / Copy / Paste menu (shown on a long press).
-    var onSelectAll: (() -> Void)?
-    var onCut: (() -> Void)?
-    var onCopy: (() -> Void)?
-    var onPaste: ((String) -> Void)?
-    /// Whether the keyboard has Full Access (needed to touch the clipboard).
-    var canUseClipboard = false
-    private var query = ""
-    private var allSelected = false
-    private var editMenu: UIEditMenuInteraction?
-    private let field: PromptField
+    /// The prompt changed through the field itself (Paste, Cut, Replace… from the iOS edit menu).
+    var onChange: (() -> Void)?
+    /// A real text field, so it behaves like any iOS text box; Flux's keys type into it.
+    let field: KeyboardTextField
     private let writeButton: UIButton
     private let theme: KeyboardTheme
 
     init(theme: KeyboardTheme) {
         self.theme = theme
-        field = PromptField(theme: theme, placeholder: "Describe what to write…")
+        field = KeyboardTextField(theme: theme, placeholder: "Describe what to write…")
         var write = UIButton.Configuration.filled()
         write.title = "Write"
         write.image = Glass.symbol("sparkles", size: 13, weight: .semibold)
@@ -117,13 +108,7 @@ final class ComposeBar: UIView {
         let icon = UIImageView(image: Glass.symbol("sparkles", size: 14))
         icon.tintColor = theme.accent
         icon.setContentHuggingPriority(.required, for: .horizontal)
-        field.onTapIndex = { [weak self] index in self?.onPlaceCursor?(index) }
-        let menu = UIEditMenuInteraction(delegate: self)
-        pill.addInteraction(menu)
-        editMenu = menu
-        let press = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
-        press.minimumPressDuration = 0.4
-        pill.addGestureRecognizer(press)
+        field.onChange = { [weak self] in self?.onChange?() }
         let inner = UIStackView(arrangedSubviews: [icon, field])
         inner.spacing = 8
         inner.alignment = .center
@@ -153,46 +138,63 @@ final class ComposeBar: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func longPressed(_ g: UILongPressGestureRecognizer) {
-        guard g.state == .began, let pill = g.view else { return }
-        becomeFirstResponder()
-        // There's no room above the keyboard, so anchor below the pill: the menu then covers keys, not the prompt.
-        let point = CGPoint(x: g.location(in: pill).x, y: pill.bounds.maxY)
-        editMenu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
-    }
+    /// Puts the field in charge of typing (it shows the caret and gets the edit menu).
+    func focus() { field.becomeFirstResponder() }
 
-    override var canBecomeFirstResponder: Bool { true }
-
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        let hasText = !query.isEmpty
-        switch action {
-        case #selector(selectAll(_:)): return hasText && !allSelected
-        case #selector(copy(_:)), #selector(cut(_:)): return canUseClipboard && allSelected
-        case #selector(paste(_:)): return canUseClipboard && UIPasteboard.general.hasStrings
-        default: return false
-        }
-    }
-
-    override func selectAll(_ sender: Any?) { onSelectAll?() }
-    override func copy(_ sender: Any?) { onCopy?() }
-    override func cut(_ sender: Any?) { onCut?() }
-    override func paste(_ sender: Any?) {
-        // Chosen from the system menu, so iOS treats it as the user pasting.
-        if let text = UIPasteboard.general.string, !text.isEmpty { onPaste?(text) }
-    }
-
-    func update(query: String, cursor: Int, allSelected: Bool = false) {
-        self.query = query
-        self.allSelected = allSelected && !query.isEmpty
-        field.set(text: query, cursor: cursor, selected: self.allSelected)
+    func update(query: String) {
+        if field.text != query { field.text = query }
         writeButton.isEnabled = !query.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }
 
-extension ComposeBar: UIEditMenuInteractionDelegate {
-    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
-                             animator: any UIEditMenuInteractionAnimating) {
-        animator.addCompletion { [weak self] in self?.resignFirstResponder() }
+// MARK: - Text field
+
+/// A real UITextField for the text boxes inside the keyboard (Write prompt, emoji search), so they behave like any
+/// iOS text box: caret, tap to place it, drag handles, loupe, and the long-press menu (Select, Cut, Copy, Paste,
+/// Look Up, Translate…). Flux's keys type into it; its empty input view keeps iOS from opening another keyboard.
+final class KeyboardTextField: UITextField {
+    var onChange: (() -> Void)?
+
+    init(theme: KeyboardTheme, placeholder: String) {
+        super.init(frame: .zero)
+        font = .systemFont(ofSize: 16)
+        textColor = theme.keyText
+        tintColor = theme.accent
+        attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [
+            .foregroundColor: theme.keyText.withAlphaComponent(0.45),
+        ])
+        borderStyle = .none
+        autocorrectionType = .no
+        spellCheckingType = .no
+        autocapitalizationType = .none
+        smartQuotesType = .no
+        smartDashesType = .no
+        smartInsertDeleteType = .no
+        inlinePredictionType = .no
+        inputView = UIView(frame: .zero)
+        inputAssistantItem.leadingBarButtonGroups = []
+        inputAssistantItem.trailingBarButtonGroups = []
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        addAction(UIAction { [weak self] _ in self?.onChange?() }, for: .editingChanged)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Text before the caret (or before the selection).
+    var textBeforeCaret: String {
+        guard let r = selectedTextRange, let range = textRange(from: beginningOfDocument, to: r.start) else { return text ?? "" }
+        return text(in: range) ?? ""
+    }
+
+    var hasSelection: Bool { selectedTextRange.map { !$0.isEmpty } ?? false }
+
+    /// Moves the caret by `n` characters, collapsing any selection.
+    func moveCaret(by n: Int) {
+        guard let r = selectedTextRange else { return }
+        let from = n < 0 ? r.start : r.end
+        let target = position(from: from, offset: n) ?? (n < 0 ? beginningOfDocument : endOfDocument)
+        selectedTextRange = textRange(from: target, to: target)
     }
 }
 
@@ -345,117 +347,5 @@ final class ComposePanel: UIView {
         statusLabel.isHidden = false
         insertButton.isEnabled = false
         retryButton.isEnabled = true
-    }
-}
-
-
-// MARK: - Prompt field
-
-/// A one-line text display with a blinking caret, for text typed with the keyboard's own keys.
-/// Scrolls horizontally to keep the caret visible; tap to move the caret.
-final class PromptField: UIView {
-    var onTapIndex: ((Int) -> Void)?
-    private let label = UILabel()
-    private let caret = UIView()
-    private let placeholder: String
-    private let theme: KeyboardTheme
-    private let font = UIFont.systemFont(ofSize: 16)
-    private var text = ""
-    private var cursor = 0
-    private var offset: CGFloat = 0
-
-    init(theme: KeyboardTheme, placeholder: String) {
-        self.theme = theme
-        self.placeholder = placeholder
-        super.init(frame: .zero)
-        clipsToBounds = true
-        label.font = font
-        addSubview(label)
-        caret.backgroundColor = theme.accent
-        caret.layer.cornerRadius = 1
-        addSubview(caret)
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
-        isAccessibilityElement = true
-        accessibilityTraits = .staticText
-        setContentHuggingPriority(.defaultLow, for: .horizontal)
-        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 24) }
-
-    private var isRTL: Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
-
-    func set(text: String, cursor: Int, selected: Bool = false) {
-        self.text = text
-        label.backgroundColor = selected ? theme.accent.withAlphaComponent(0.25) : .clear
-        caret.isHidden = selected
-        self.cursor = min(max(cursor, 0), text.count)
-        accessibilityValue = text.isEmpty ? placeholder : text
-        if text.isEmpty {
-            label.text = placeholder
-            label.textColor = theme.keyText.withAlphaComponent(0.45)
-        } else {
-            label.text = text
-            label.textColor = theme.keyText
-        }
-        setNeedsLayout()
-        layoutIfNeeded()
-        restartBlink()
-    }
-
-    private func width(_ s: String) -> CGFloat {
-        ceil((s as NSString).size(withAttributes: [.font: font]).width)
-    }
-
-    /// Distance from the text's leading edge to the caret at `index`.
-    private func caretDistance(_ index: Int) -> CGFloat { width(String(text.prefix(index))) }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let full = text.isEmpty ? width(placeholder) : width(text)
-        let caretAt = text.isEmpty ? 0 : caretDistance(cursor)
-        let room = bounds.width - 4
-        // Scroll just enough to keep the caret in view.
-        if caretAt - offset > room { offset = caretAt - room }
-        if caretAt - offset < 0 { offset = caretAt }
-        if full - offset < room { offset = max(0, full - room) }
-        if text.isEmpty { offset = 0 }
-        let h = bounds.height
-        if isRTL {
-            // Right-to-left text runs from the right edge.
-            label.frame = CGRect(x: bounds.width - full + offset, y: 0, width: full, height: h)
-            caret.frame = CGRect(x: bounds.width - caretAt + offset - 1, y: (h - 20) / 2, width: 2, height: 20)
-        } else {
-            label.frame = CGRect(x: -offset, y: 0, width: max(full, 1), height: h)
-            caret.frame = CGRect(x: caretAt - offset, y: (h - 20) / 2, width: 2, height: 20)
-        }
-    }
-
-    private func restartBlink() {
-        caret.layer.removeAnimation(forKey: "blink")
-        caret.alpha = 1
-        let blink = CAKeyframeAnimation(keyPath: "opacity")
-        blink.values = [1, 1, 0, 0, 1]
-        blink.keyTimes = [0, 0.45, 0.5, 0.95, 1]
-        blink.duration = 1.05
-        blink.repeatCount = .infinity
-        blink.beginTime = CACurrentMediaTime() + 0.5   // Stays solid while typing.
-        caret.layer.add(blink, forKey: "blink")
-    }
-
-    @objc private func tapped(_ g: UITapGestureRecognizer) {
-        guard !text.isEmpty else { return }
-        var x = g.location(in: self).x
-        x = isRTL ? (bounds.width + offset - x) : (x + offset)
-        // Nearest character boundary to the tap.
-        var best = text.count
-        var bestDistance = CGFloat.greatestFiniteMagnitude
-        for i in 0...text.count {
-            let d = abs(caretDistance(i) - x)
-            if d < bestDistance { bestDistance = d; best = i }
-        }
-        onTapIndex?(best)
     }
 }
