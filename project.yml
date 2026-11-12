@@ -23,6 +23,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Flux Keyboard
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         FluxKeychainGroup: $(AppIdentifierPrefix)com.zod.flux.shared
         NSFaceIDUsageDescription: Unlocks your saved cards before Flux fills or shows them.
         CFBundleURLTypes:
@@ -51,6 +53,8 @@ targets:
       path: Keyboard/Info.plist
       properties:
         CFBundleDisplayName: Flux
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         FluxKeychainGroup: $(AppIdentifierPrefix)com.zod.flux.shared
         NSFaceIDUsageDescription: Unlocks your saved card before Flux fills it in.
         NSExtension:
