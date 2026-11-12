@@ -56,6 +56,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var showCardsOnce = false
     private var composeQuery = ""
     private var composeCursor = 0
+    /// Select All in the Write prompt: the next key replaces (or delete clears) the whole prompt.
+    private var composeAllSelected = false
     private var composeDraft = ""
     private var composeJob: Task<Void, Never>?
     private var proofreadJob: Task<Void, Never>?
@@ -567,6 +569,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             // Right-to-left prompts move the other way, matching the finger.
             let rtl = composeQuery.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
             composeCursor += rtl ? -n : n
+            composeAllSelected = false
             refreshComposeBar()
         case .cursor(let n):
             proxy.adjustTextPosition(byCharacterOffset: n)
@@ -720,6 +723,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func deleteBackward() {
         if mode == .composePrompt {
+            if clearSelectedPrompt() { return }
             if composeCursor > 0 {
                 let i = composeQuery.index(composeQuery.startIndex, offsetBy: composeCursor - 1)
                 composeQuery.remove(at: i)
@@ -757,6 +761,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func deleteWord() {
         if mode == .composePrompt {
+            if clearSelectedPrompt() { return }
             // Delete the word before the caret (and the spaces after it).
             let head = String(composeQuery.prefix(composeCursor))
             let n = wordDeleteLength(in: head)
@@ -1248,13 +1253,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             panel = p
         case .composePrompt:
             page = .letters
+            composeAllSelected = false
             if language != .arabic && composeQuery.isEmpty { shift = .on }
             let bar = ComposeBar(theme: theme)
             bar.onClose = { [weak self] in self?.setMode(.keys) }
             bar.onWrite = { [weak self] in self?.startCompose() }
             bar.onPaste = { [weak self] text in self?.pasteIntoPrompt(text) }
-            bar.showsPaste = hasFullAccess && UIPasteboard.general.hasStrings
+            bar.onSelectAll = { [weak self] in self?.composeAllSelected = true; self?.refreshComposeBar() }
+            bar.onCopy = { [weak self] in self?.copyPrompt(cut: false) }
+            bar.onCut = { [weak self] in self?.copyPrompt(cut: true) }
+            bar.canUseClipboard = hasFullAccess
             bar.onPlaceCursor = { [weak self] index in
+                self?.composeAllSelected = false
                 self?.composeCursor = index
                 self?.refreshComposeBar()
             }
@@ -1304,6 +1314,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func composeInsert(_ text: String) {
+        _ = clearSelectedPrompt(refresh: false)
         let i = composeQuery.index(composeQuery.startIndex, offsetBy: composeCursor)
         composeQuery.insert(contentsOf: text, at: i)
         composeCursor += text.count
@@ -1320,7 +1331,24 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func refreshComposeBar() {
         composeCursor = min(max(composeCursor, 0), composeQuery.count)
-        composeBar?.update(query: composeQuery, cursor: composeCursor)
+        composeBar?.update(query: composeQuery, cursor: composeCursor, allSelected: composeAllSelected)
+    }
+
+    /// Clears the prompt if it's all selected; returns whether it did.
+    private func clearSelectedPrompt(refresh: Bool = true) -> Bool {
+        guard composeAllSelected else { return false }
+        composeAllSelected = false
+        composeQuery = ""
+        composeCursor = 0
+        if refresh { refreshComposeBar() }
+        return true
+    }
+
+    private func copyPrompt(cut: Bool) {
+        guard hasFullAccess, !composeQuery.isEmpty else { return }
+        UIPasteboard.general.string = composeQuery
+        ClipboardStore.markCurrentPasteboardSeen()
+        if cut { _ = clearSelectedPrompt() } else { composeAllSelected = false; refreshComposeBar() }
     }
 
     private func startCompose() {
@@ -1886,21 +1914,22 @@ final class EmojiSearchBar: UIView {
     var onCancel: (() -> Void)?
     var onEmoji: ((String) -> Void)?
     var onTouchFeedback: (() -> Void)?
-    private let field = UILabel()
+    private let field: PromptField
     private let results = UIStackView()
     private let scroll = PanelScrollView()
     private let theme: KeyboardTheme
 
     init(theme: KeyboardTheme) {
         self.theme = theme
+        // Same field as the Write prompt: a real blinking caret instead of a "|" typed after the query.
+        field = PromptField(theme: theme, placeholder: "Search emoji")
         super.init(frame: .zero)
         let pill = UIView()
         pill.backgroundColor = theme.key
         pill.layer.cornerRadius = 17
         let icon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
         icon.tintColor = theme.keyText.withAlphaComponent(0.6)
-        field.font = .systemFont(ofSize: 16)
-        field.textColor = theme.keyText
+        field.isUserInteractionEnabled = false
         let cancel = UIButton(type: .system)
         cancel.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
         cancel.tintColor = theme.keyText.withAlphaComponent(0.5)
@@ -1951,13 +1980,7 @@ final class EmojiSearchBar: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     func update(query: String, results emoji: [String]) {
-        if query.isEmpty {
-            field.text = "Search emoji"
-            field.textColor = theme.keyText.withAlphaComponent(0.45)
-        } else {
-            field.text = query + "|"
-            field.textColor = theme.keyText
-        }
+        field.set(text: query, cursor: query.count)
         results.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if emoji.isEmpty, !query.isEmpty {
             let l = UILabel()

@@ -75,12 +75,17 @@ final class ComposeBar: UIView {
     var onClose: (() -> Void)?
     var onWrite: (() -> Void)?
     var onPlaceCursor: ((Int) -> Void)?
-    /// Gets the clipboard text for the prompt (the prompt is drawn by the keyboard, so iOS's Paste menu can't reach it).
-    /// It goes through the system paste control: iOS silently refuses a keyboard's own clipboard reads unless the copy
-    /// is very recent, but a tap on UIPasteControl counts as the user pasting.
+    /// Edit menu actions. The prompt is drawn by the keyboard, not a real text field, so the bar itself answers
+    /// iOS's Select All / Cut / Copy / Paste menu (shown on a long press).
+    var onSelectAll: (() -> Void)?
+    var onCut: (() -> Void)?
+    var onCopy: (() -> Void)?
     var onPaste: ((String) -> Void)?
-    var showsPaste = false { didSet { pasteButton.isHidden = !showsPaste } }
-    private let pasteButton: UIPasteControl
+    /// Whether the keyboard has Full Access (needed to touch the clipboard).
+    var canUseClipboard = false
+    private var query = ""
+    private var allSelected = false
+    private var editMenu: UIEditMenuInteraction?
     private let field: PromptField
     private let writeButton: UIButton
     private let theme: KeyboardTheme
@@ -97,14 +102,7 @@ final class ComposeBar: UIView {
         write.baseForegroundColor = theme.accentText
         write.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 13)
         writeButton = UIButton(configuration: write)
-        let pasteConfig = UIPasteControl.Configuration()
-        pasteConfig.displayMode = .iconOnly
-        pasteConfig.cornerStyle = .capsule
-        pasteConfig.baseBackgroundColor = theme.accent
-        pasteConfig.baseForegroundColor = theme.accentText
-        pasteButton = UIPasteControl(configuration: pasteConfig)
         super.init(frame: .zero)
-        pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ["public.plain-text", "public.url"])
         writeButton.addAction(UIAction { [weak self] _ in self?.onWrite?() }, for: .touchUpInside)
 
         let closeButton = RoundPanelButton(symbol: "xmark", label: "Close", theme: theme) { [weak self] in self?.onClose?() }
@@ -120,11 +118,13 @@ final class ComposeBar: UIView {
         icon.tintColor = theme.accent
         icon.setContentHuggingPriority(.required, for: .horizontal)
         field.onTapIndex = { [weak self] index in self?.onPlaceCursor?(index) }
-        pasteButton.target = self
-        pasteButton.isHidden = true
-        pasteButton.setContentHuggingPriority(.required, for: .horizontal)
-        pasteButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let inner = UIStackView(arrangedSubviews: [icon, field, pasteButton])
+        let menu = UIEditMenuInteraction(delegate: self)
+        pill.addInteraction(menu)
+        editMenu = menu
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
+        press.minimumPressDuration = 0.4
+        pill.addGestureRecognizer(press)
+        let inner = UIStackView(arrangedSubviews: [icon, field])
         inner.spacing = 8
         inner.alignment = .center
         inner.translatesAutoresizingMaskIntoConstraints = false
@@ -153,22 +153,46 @@ final class ComposeBar: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override func paste(itemProviders: [NSItemProvider]) {
-        guard let provider = itemProviders.first else { return }
-        let deliver: (String?) -> Void = { [weak self] text in
-            guard let text, !text.isEmpty else { return }
-            DispatchQueue.main.async { self?.onPaste?(text) }
-        }
-        if provider.canLoadObject(ofClass: String.self) {
-            _ = provider.loadObject(ofClass: String.self) { text, _ in deliver(text) }
-        } else if provider.canLoadObject(ofClass: URL.self) {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in deliver(url?.absoluteString) }
+    @objc private func longPressed(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, let pill = g.view else { return }
+        becomeFirstResponder()
+        // There's no room above the keyboard, so anchor below the pill: the menu then covers keys, not the prompt.
+        let point = CGPoint(x: g.location(in: pill).x, y: pill.bounds.maxY)
+        editMenu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let hasText = !query.isEmpty
+        switch action {
+        case #selector(selectAll(_:)): return hasText && !allSelected
+        case #selector(copy(_:)), #selector(cut(_:)): return canUseClipboard && allSelected
+        case #selector(paste(_:)): return canUseClipboard && UIPasteboard.general.hasStrings
+        default: return false
         }
     }
 
-    func update(query: String, cursor: Int) {
-        field.set(text: query, cursor: cursor)
+    override func selectAll(_ sender: Any?) { onSelectAll?() }
+    override func copy(_ sender: Any?) { onCopy?() }
+    override func cut(_ sender: Any?) { onCut?() }
+    override func paste(_ sender: Any?) {
+        // Chosen from the system menu, so iOS treats it as the user pasting.
+        if let text = UIPasteboard.general.string, !text.isEmpty { onPaste?(text) }
+    }
+
+    func update(query: String, cursor: Int, allSelected: Bool = false) {
+        self.query = query
+        self.allSelected = allSelected && !query.isEmpty
+        field.set(text: query, cursor: cursor, selected: self.allSelected)
         writeButton.isEnabled = !query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+}
+
+extension ComposeBar: UIEditMenuInteractionDelegate {
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+                             animator: any UIEditMenuInteractionAnimating) {
+        animator.addCompletion { [weak self] in self?.resignFirstResponder() }
     }
 }
 
@@ -363,8 +387,10 @@ final class PromptField: UIView {
 
     private var isRTL: Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
 
-    func set(text: String, cursor: Int) {
+    func set(text: String, cursor: Int, selected: Bool = false) {
         self.text = text
+        label.backgroundColor = selected ? theme.accent.withAlphaComponent(0.25) : .clear
+        caret.isHidden = selected
         self.cursor = min(max(cursor, 0), text.count)
         accessibilityValue = text.isEmpty ? placeholder : text
         if text.isEmpty {
