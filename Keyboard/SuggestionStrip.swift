@@ -181,7 +181,13 @@ final class SuggestionStrip: UIView {
         backCircle.layer.cornerRadius = d / 2
         menuButton.sendSubviewToBack(backCircle)
         let right = dismissButton.isHidden ? bounds.width - 6 : dismissButton.frame.minX
-        content.frame = CGRect(x: menuButton.frame.maxX, y: 0, width: right - menuButton.frame.maxX, height: h)
+        if lastKind == "message" {
+            // Titles like "Tools" center on the keyboard, not in the space left of a hidden dismiss button.
+            let inset = max(menuButton.frame.maxX, bounds.width - right)
+            content.frame = CGRect(x: inset, y: 0, width: bounds.width - 2 * inset, height: h)
+        } else {
+            content.frame = CGRect(x: menuButton.frame.maxX, y: 0, width: right - menuButton.frame.maxX, height: h)
+        }
     }
 
     func show(_ value: StripContent) {
@@ -297,6 +303,7 @@ final class SuggestionStrip: UIView {
             l.adjustsFontSizeToFitWidth = true
             l.minimumScaleFactor = 0.7
             content.addArrangedSubview(l)
+            setNeedsLayout()
         case .confirmRemove(let word):
             lastConfirmWord = word
             content.distribution = .fill
