@@ -127,6 +127,9 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         segment.addAction(UIAction { [weak self, weak segment] _ in
             self?.mode = segment?.selectedSegmentIndex == 1 ? .kaomoji : .emoji
             self?.buildSections()
+            // Emoji scroll sideways in columns like iOS; emoticons have different widths, so they stay a vertical list.
+            self?.collection.setCollectionViewLayout(self?.mode == .kaomoji ? Self.kaomojiLayout() : Self.emojiLayout(),
+                                                     animated: false)
             self?.collection.reloadData()
             // Hide the categories without removing them from the row, so delete stays at the right edge.
             let kaomoji = self?.mode == .kaomoji
@@ -140,25 +143,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         top.alignment = .center
 
         // Grid
-        let layout = UICollectionViewCompositionalLayout { [weak self] section, env in
-            let kaomoji = self?.mode == .kaomoji
-            let itemSize = NSCollectionLayoutSize(widthDimension: kaomoji ? .estimated(80) : .fractionalWidth(1.0 / 8),
-                                                  heightDimension: .absolute(kaomoji ? 40 : 44))
-            let item = NSCollectionLayoutItem(layoutSize: itemSize)
-            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(kaomoji ? 40 : 44))
-            let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item])
-            group.interItemSpacing = kaomoji ? .fixed(6) : nil
-            let s = NSCollectionLayoutSection(group: group)
-            s.interGroupSpacing = kaomoji ? 6 : 0
-            s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 8, trailing: 6)
-            let header = NSCollectionLayoutBoundarySupplementaryItem(
-                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(24)),
-                elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)
-            header.pinToVisibleBounds = true
-            s.boundarySupplementaryItems = [header]
-            return s
-        }
-        collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collection = UICollectionView(frame: .zero, collectionViewLayout: Self.emojiLayout())
         collection.backgroundColor = .clear
         collection.dataSource = self
         collection.delegate = self
@@ -166,6 +151,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         collection.register(HeaderView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
                             withReuseIdentifier: "header")
         collection.showsVerticalScrollIndicator = false
+        collection.showsHorizontalScrollIndicator = false
         collection.prepareForKeyboard()
         collection.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:))))
 
@@ -214,6 +200,67 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Height of the small category label above each emoji section.
+    private static let headerHeight: CGFloat = 22
+
+    /// Like the iOS emoji keyboard: columns that scroll sideways, as many rows as fit at about native size
+    /// (five in portrait, three in landscape), each section titled by a small label on its own line.
+    private static func emojiLayout() -> UICollectionViewLayout {
+        let config = UICollectionViewCompositionalLayoutConfiguration()
+        config.scrollDirection = .horizontal
+        config.interSectionSpacing = 12
+        return UICollectionViewCompositionalLayout(sectionProvider: { _, env in
+            let size = env.container.effectiveContentSize
+            let available = max(size.height - headerHeight, 60)
+            let rows = max(3, min(5, Int(available / 34)))
+            let rowHeight = floor(available / CGFloat(rows))
+            // Columns in proportion to the rows, like iOS: about 45 pt in portrait (8–9 across, with a cut-off
+            // column hinting that the grid scrolls), tighter in landscape where rows and emoji are smaller.
+            let columnWidth = max(36, min(52, (rowHeight * 1.28).rounded()))
+            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
+                                                                                 heightDimension: .absolute(rowHeight)))
+            let column = NSCollectionLayoutGroup.vertical(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .absolute(columnWidth),
+                                                   heightDimension: .absolute(rowHeight * CGFloat(rows))),
+                repeatingSubitem: item, count: rows)
+            let section = NSCollectionLayoutSection(group: column)
+            section.contentInsets = NSDirectionalEdgeInsets(top: headerHeight, leading: 0, bottom: 0, trailing: 0)
+            // Without extending the section, the label is placed inside the section's content area; the
+            // offset lifts it into the top inset reserved for it, above the first row.
+            let header = NSCollectionLayoutBoundarySupplementaryItem(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .estimated(120), heightDimension: .absolute(headerHeight)),
+                elementKind: UICollectionView.elementKindSectionHeader, alignment: .topLeading,
+                absoluteOffset: CGPoint(x: 0, y: -headerHeight))
+            // Sits in the section's top inset instead of pushing the section sideways (the default in a
+            // horizontal layout). It stays at the left edge while its section scrolls by, on its own line,
+            // so emoji never pass under it.
+            header.extendsBoundary = false
+            header.pinToVisibleBounds = true
+            section.boundarySupplementaryItems = [header]
+            return section
+        }, configuration: config)
+    }
+
+    /// Emoticons ("¯\_(ツ)_/¯") have different widths, so they flow in rows and scroll vertically.
+    private static func kaomojiLayout() -> UICollectionViewLayout {
+        UICollectionViewCompositionalLayout { _, _ in
+            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .estimated(80),
+                                                                                 heightDimension: .absolute(40)))
+            let group = NSCollectionLayoutGroup.horizontal(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(40)),
+                subitems: [item])
+            group.interItemSpacing = .fixed(6)
+            let section = NSCollectionLayoutSection(group: group)
+            section.interGroupSpacing = 6
+            section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 8, trailing: 6)
+            let header = NSCollectionLayoutBoundarySupplementaryItem(
+                layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(24)),
+                elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)
+            section.boundarySupplementaryItems = [header]
+            return section
+        }
+    }
+
     private func rebuildCategoryButtons() {
         categoryButtons.forEach { $0.removeFromSuperview() }
         categoryButtons = []
@@ -225,12 +272,11 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             b.tintColor = theme.stripText.withAlphaComponent(0.6)
             b.accessibilityLabel = section.title
             b.addAction(UIAction { [weak self] _ in
-                guard let self, self.collection.numberOfSections > i else { return }
-                if self.collection.numberOfItems(inSection: i) > 0 {
-                    self.collection.scrollToItem(at: IndexPath(item: 0, section: i), at: .top, animated: false)
-                    self.collection.contentOffset.y -= 24
-                    self.collection.contentOffset.y = max(0, self.collection.contentOffset.y)
-                }
+                guard let self, self.collection.numberOfSections > i, self.collection.numberOfItems(inSection: i) > 0,
+                      let first = self.collection.layoutAttributesForItem(at: IndexPath(item: 0, section: i)) else { return }
+                // Jump so the category starts at the left edge (or as far as the grid scrolls).
+                let maxX = max(0, self.collection.contentSize.width - self.collection.bounds.width)
+                self.collection.contentOffset.x = min(maxX, max(0, first.frame.minX))
             }, for: .touchUpInside)
             categoryBar.addArrangedSubview(b)
             categoryButtons.append(b)
@@ -250,7 +296,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         case .emoji:
             let tones = UserDefaults.standard.dictionary(forKey: Self.toneKey) as? [String: String] ?? [:]
             var s: [(String, [String])] = []
-            s.append(("Recent", Self.recentOrDefault))
+            s.append(("Recent", Self.recentFilled))
             for c in EmojiData.categories { s.append((c.title, c.emoji.map { tones[$0] ?? $0 })) }
             sections = s
         case .kaomoji:
@@ -261,6 +307,15 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     static var recentOrDefault: [String] {
         let recent = UserDefaults.standard.stringArray(forKey: recentKey) ?? []
         return recent.isEmpty ? ["😂", "❤️", "👍", "😊", "🙏", "😭", "🥰", "🔥", "😍", "🎉", "😅", "👏"] : recent
+    }
+
+    /// The Recent section: recent picks first, then popular emoji, so it is always at least two columns wide
+    /// (like iOS's Frequently Used) and its label never runs into the next section's.
+    private static var recentFilled: [String] {
+        var items = recentOrDefault
+        let defaults = ["😂", "❤️", "👍", "😊", "🙏", "😭", "🥰", "🔥", "😍", "🎉", "😅", "👏"]
+        for e in defaults where items.count < 10 && !items.contains(e) { items.append(e) }
+        return items
     }
 
     static func recordRecent(_ emoji: String) {
@@ -287,8 +342,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String,
                         at indexPath: IndexPath) -> UICollectionReusableView {
         let v = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "header", for: indexPath) as! HeaderView
-        v.label.text = sections[indexPath.section].title
-        v.label.textColor = theme.stripText.withAlphaComponent(0.6)
+        // Small all-caps labels, like the iOS emoji keyboard.
+        v.label.attributedText = NSAttributedString(string: sections[indexPath.section].title.uppercased(),
+                                                    attributes: [.kern: 0.4])
+        v.label.textColor = theme.stripText.withAlphaComponent(0.55)
         return v
     }
 
@@ -302,8 +359,11 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         dismissTones()
-        guard mode == .emoji, let first = collection.indexPathsForVisibleItems.min() else { return }
-        highlightCategory(first.section)
+        guard mode == .emoji else { return }
+        // The category at the grid's left edge (the lowest visible section lags behind in a sideways grid).
+        let probe = CGPoint(x: collection.contentOffset.x + 24, y: Self.headerHeight + 12)
+        guard let current = collection.indexPathForItem(at: probe) ?? collection.indexPathsForVisibleItems.min() else { return }
+        highlightCategory(current.section)
     }
 
     private func baseEmoji(_ e: String) -> String {
@@ -389,6 +449,14 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             contentView.backgroundColor = emoji ? .clear : theme.key
             toneMark.backgroundColor = theme.stripText.withAlphaComponent(0.35)
             toneMark.isHidden = !hasTones
+            isEmoji = emoji
+            setNeedsLayout()
+        }
+        private var isEmoji = true
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // Emoji fill their row (shorter rows in landscape get smaller emoji); 30 pt at most, like iOS.
+            if isEmoji { label.font = .systemFont(ofSize: min(30, (bounds.height * 0.82).rounded())) }
         }
         override var isHighlighted: Bool {
             didSet {
@@ -406,9 +474,14 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         override init(frame: CGRect) {
             super.init(frame: frame)
             label.font = .systemFont(ofSize: 12, weight: .semibold)
-            label.frame = bounds.insetBy(dx: 8, dy: 0)
-            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            // Constraints (not a fixed frame) so the sideways grid can size each label to its text.
+            label.translatesAutoresizingMaskIntoConstraints = false
             addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ])
         }
         required init?(coder: NSCoder) { fatalError() }
     }

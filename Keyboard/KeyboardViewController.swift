@@ -77,6 +77,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var toolbarPinned = false
     /// Whether the current theme was resolved for a dark field; fields can ask for a dark keyboard on their own.
     private var themeIsDark: Bool?
+    /// Whether the keys have been shown since the keyboard last appeared. On a first opening iOS draws one
+    /// frame at its own default height before applying ours; the keys stay invisible until the height is right.
+    private var revealedThisOpening = false
 
     private struct LayoutSignature: Equatable {
         var page: KeyboardPage
@@ -135,6 +138,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        revealedThisOpening = false
         staleFieldAppearance = nil
         toolbarPinned = false
         // Without an App Group (free developer accounts), pick up changes made in the app.
@@ -181,6 +185,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         heightConstraint?.constant = keyboardHeight
         view.setNeedsLayout()
         view.layoutIfNeeded()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Safety net: if iOS never gives the keyboard the height it asked for (an iPad floating keyboard,
+        // a host that limits it), show the keys anyway instead of leaving them invisible.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.revealKeys() }
+    }
+
+    private func revealKeys() {
+        guard !revealedThisOpening else { return }
+        revealedThisOpening = true
+        for v in [strip, keyboardView, oneHandedColumn] as [UIView] { v.alpha = 1 }
+        panel?.alpha = 1
     }
 
     /// Deletes learned words when the app asked for it since the keyboard last checked.
@@ -253,6 +271,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if numberRowShown { rows += settings.numberRowSize.scale - 1 }
         var h = stripHeight + rows * rowHeight + 4
         if mode == .emojiSearch || mode == .composePrompt { h += 44 }
+        // Like iOS, the emoji keyboard grows a little so five rows of emoji fit (not in landscape, where
+        // height is scarce and the grid shows fewer rows).
+        if mode == .emoji && !isCompactHeight { h += 28 }
         // Writing tools needs room for the header, chips, text and Replace without squeezing.
         if mode == .proofread || mode == .compose { h = max(h, stripHeight + 4 * rowHeight + 4) + 16 }
         return h
@@ -263,6 +284,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func layoutViews() {
         let b = root.bounds
         heightConstraint?.constant = keyboardHeight
+        if !revealedThisOpening {
+            if abs(b.height - keyboardHeight) < 1 {
+                revealKeys()
+            } else {
+                for v in [strip, keyboardView, oneHandedColumn] as [UIView] { v.alpha = 0 }
+            }
+        }
         popupLayer.frame = b
         let fullPanel = [.emoji, .clipboard, .textEdit, .proofread, .compose].contains(mode)
         strip.isHidden = fullPanel || mode == .emojiSearch || mode == .composePrompt
@@ -1250,7 +1278,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             root.addSubview(panel)
         }
         // Re-showing the same panel (e.g. after toggling a tile) updates it in place, without animating.
-        if previousMode != newMode { animateModeChange(to: newMode) }
+        // Like iOS, switching between the keys and emoji is a cut: fading the incoming view in from
+        // invisible showed an empty keyboard for a frame and made emoji feel slow.
+        let emojiSwitch = newMode == .emoji || previousMode == .emoji
+        if previousMode != newMode && !emojiSwitch { animateModeChange(to: newMode) }
         if newMode == .keys || newMode == .menu { updateSuggestions() }
         view.setNeedsLayout()
         view.layoutIfNeeded()
