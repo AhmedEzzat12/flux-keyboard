@@ -11,6 +11,8 @@ struct StripSuggestion: Equatable {
     var cardID: UUID? = nil
     /// "Add your email ›": the field wants details Flux doesn't have yet; opens the app's AutoFill screen.
     var opensAutoFillSetup = false
+    /// A verification code from the clipboard; once used it isn't offered again.
+    var isCopiedCode = false
 }
 
 enum ToolbarAction: CaseIterable {

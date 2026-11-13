@@ -898,10 +898,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let offers = AutoFillSuggester.offers(
                 profile: autofillProfile, contentType: proxy.textContentType, keyboardType: proxy.keyboardType ?? .default,
                 before: before, currentWord: currentWord,
-                clipboardText: proxy.textContentType == .oneTimeCode && hasFullAccess
-                    ? clipText(UIPasteboard.general, count: UIPasteboard.general.changeCount) : nil)
+                clipboardText: copiedCodeSource())
             if !offers.isEmpty {
-                var items = offers.map { StripSuggestion(text: $0.value, autofillReplacing: $0.replacing) }
+                let code = AutoFillSuggester.oneTimeCode(in: copiedCodeSource())
+                var items = offers.map {
+                    StripSuggestion(text: $0.value, autofillReplacing: $0.replacing, isCopiedCode: $0.value == code)
+                }
                 items[0].isPrimary = true
                 strip.show(.suggestions(items))
                 return
@@ -1019,6 +1021,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         }
         if let replacing = s.autofillReplacing {
+            if s.isCopiedCode { UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.usedCodeCountKey) }
             deleteCharacters(replacing)
             proxy.insertText(s.text)
             lastGlide = nil
@@ -1793,6 +1796,24 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private static let clipImageIDKey = "clipImageID"
     private static let clipTextCountKey = "clipTextChangeCount"
     private static let clipTextKey = "clipText"
+
+    private static let usedCodeCountKey = "usedCodeChangeCount"
+
+    /// The clipboard, for a verification code: only in code fields (labeled one-time-code, or a bare number pad),
+    /// with Full Access, and not after that same copy was already used. iOS itself refuses keyboards' reads of
+    /// older copies, so a code copied long ago doesn't come back.
+    private func copiedCodeSource() -> String? {
+        guard hasFullAccess, settings.autofill, !(proxy.isSecureTextEntry ?? false) else { return nil }
+        let type = proxy.textContentType
+        let kb = proxy.keyboardType ?? .default
+        let codeField = type == .oneTimeCode || (type == nil && [.numberPad, .asciiCapableNumberPad].contains(kb))
+        guard codeField else { return nil }
+        let board = UIPasteboard.general
+        let d = UserDefaults.standard
+        if d.object(forKey: Self.usedCodeCountKey) != nil, d.integer(forKey: Self.usedCodeCountKey) == board.changeCount { return nil }
+        guard board.hasStrings else { return nil }
+        return clipText(board, count: board.changeCount)
+    }
 
     private func clipText(_ board: UIPasteboard, count: Int) -> String? {
         let d = UserDefaults.standard

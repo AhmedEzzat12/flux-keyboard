@@ -119,9 +119,13 @@ enum AutoFillSuggester {
         case .oneTimeCode?: return .code
         default: break
         }
+        // Unlabeled fields: guess from the keyboard. A bare number pad is most often a verification-code box;
+        // a copied code is only offered there when the clipboard holds exactly one 4–8 digit code.
+        guard type == nil else { return nil }
         switch keyboardType {
         case .emailAddress: return .email
         case .phonePad: return .phone
+        case .numberPad, .asciiCapableNumberPad: return .code
         default: return nil
         }
     }
