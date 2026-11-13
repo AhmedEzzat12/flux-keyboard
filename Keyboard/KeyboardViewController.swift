@@ -1799,7 +1799,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private static let usedCodeCountKey = "usedCodeChangeCount"
 
-    /// The clipboard, for a verification code: only in code fields (labeled one-time-code, or a bare number pad),
+    /// A verification code from the clipboard: only in code fields (labeled one-time-code, or a bare number pad),
     /// with Full Access, and not after that same copy was already used. iOS itself refuses keyboards' reads of
     /// older copies, so a code copied long ago doesn't come back.
     private func copiedCodeSource() -> String? {
@@ -1811,9 +1811,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let board = UIPasteboard.general
         let d = UserDefaults.standard
         if d.object(forKey: Self.usedCodeCountKey) != nil, d.integer(forKey: Self.usedCodeCountKey) == board.changeCount { return nil }
-        guard board.hasStrings else { return nil }
-        return clipText(board, count: board.changeCount)
+        // Passwords and PINs that password managers mark as concealed are never read or shown.
+        guard board.hasStrings, !ClipboardStore.isConcealed(board) else { return nil }
+        // Keep only the extracted code, in memory, per clipboard change (not the clipboard text, not on disk).
+        if let cached = copiedCodeCache, cached.count == board.changeCount { return cached.code }
+        let code = AutoFillSuggester.oneTimeCode(in: ClipboardStore.readText(board))
+        copiedCodeCache = (board.changeCount, code)
+        return code
     }
+    private var copiedCodeCache: (count: Int, code: String?)?
 
     private func clipText(_ board: UIPasteboard, count: Int) -> String? {
         let d = UserDefaults.standard
