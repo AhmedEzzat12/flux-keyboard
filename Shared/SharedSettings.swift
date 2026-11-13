@@ -62,6 +62,8 @@ enum SettingKey {
     static let numberRowSize = "numberRowSize"
     static let animations = "animations"
     static let autofill = "autofill"
+    /// Set while the app's AutoFill screen is frontmost, so the keyboard doesn't offer "Add your email ›" there.
+    static let autofillEditorOpen = "autofillEditorOpen"
     /// Shows a Select all button in the keyboard's toolbar.
     static let selectAllShortcut = "selectAllShortcut"
     /// When the user last asked to delete learned words; the keyboard clears its own copy when it sees a newer one.

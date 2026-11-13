@@ -4,6 +4,7 @@ import ContactsUI
 import SwiftUI
 
 struct AutoFillView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingKey.autofill, store: AppGroup.defaults) private var enabled = true
     @State private var profile = AutoFillStore.load().withoutBlankRows
     @State private var picking = false
@@ -92,8 +93,13 @@ struct AutoFillView: View {
         .navigationTitle("AutoFill")
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: profile) { _, new in AutoFillStore.save(new) }
+        .onAppear { AppGroup.defaults.set(true, forKey: SettingKey.autofillEditorOpen) }
+        .onChange(of: scenePhase) { _, phase in
+            AppGroup.defaults.set(phase == .active, forKey: SettingKey.autofillEditorOpen)
+        }
         // Rows added with "Add email/phone" and left blank don't stay around.
         .onDisappear {
+            AppGroup.defaults.set(false, forKey: SettingKey.autofillEditorOpen)
             let cleaned = profile.withoutBlankRows
             if cleaned != profile { AutoFillStore.save(cleaned) }
         }

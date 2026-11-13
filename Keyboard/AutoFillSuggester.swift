@@ -39,6 +39,29 @@ enum AutoFillSuggester {
         }
     }
 
+    /// When Flux recognizes the field but has nothing saved for it, what to invite the user to add
+    /// ("Add your email"). Only in an empty field, and never for codes, websites or usernames.
+    static func setupPrompt(profile: AutoFillProfile, hasCards: Bool, contentType: UITextContentType?,
+                            keyboardType: UIKeyboardType, before: String) -> String? {
+        let typed = String(before.split(whereSeparator: \.isNewline).last ?? "").trimmingCharacters(in: .whitespaces)
+        guard typed.isEmpty else { return nil }
+        if let type = contentType, [.creditCardNumber, .creditCardExpiration, .creditCardExpirationMonth,
+                                    .creditCardExpirationYear].contains(type) {
+            return hasCards ? nil : "Add a card"
+        }
+        // Only fields the app labeled, so a To: field in Mail isn't nagged about the user's own email.
+        guard contentType != nil, let kind = kind(for: contentType, keyboardType: keyboardType),
+              values(kind, profile: profile, clipboardText: nil).isEmpty else { return nil }
+        switch kind {
+        case .email: return "Add your email"
+        case .phone: return "Add your phone number"
+        case .name, .givenName, .familyName: return "Add your name"
+        case .address, .street, .street2, .city, .state, .cityState, .postalCode, .country: return "Add your address"
+        case .company, .jobTitle: return "Add your work details"
+        case .website, .username, .code: return nil
+        }
+    }
+
     private enum Kind { case email, phone, name, givenName, familyName, address, street, street2, city, state,
                         cityState, postalCode, country, company, jobTitle, website, username, code }
 

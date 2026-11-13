@@ -4,6 +4,50 @@ import UIKit
 
 /// A round 34 pt button in the key color (like iOS panel back buttons) that also takes touches up to 14 pt
 /// outside its circle, so it stays easy to hit near the keyboard's large rounded top corners.
+// MARK: - Touch feedback
+
+extension UIView {
+    private static let ownsFeedbackTag = 0x464C58
+    /// Set on controls that give their own haptic and click (suggestion slots, repeat buttons, emoji picks), so the
+    /// keyboard-wide feedback below skips them instead of buzzing twice.
+    var ownsTouchFeedback: Bool {
+        get { tag == Self.ownsFeedbackTag }
+        set { tag = newValue ? Self.ownsFeedbackTag : 0 }
+    }
+}
+
+/// Gives every tappable control in the keyboard the same haptic and click as the keys, from one place, so a new
+/// button can't be left silent. Fires on touch down, like a key; inside a scrolling list it waits for the tap to
+/// finish, so starting a scroll doesn't buzz. Never claims the touch: it fails at once and only listens.
+final class ControlFeedbackRecognizer: UIGestureRecognizer {
+    var onFeedback: (() -> Void)?
+    private static let actionID = UIAction.Identifier("flux.controlFeedback")
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .failed
+        var control: UIControl?
+        var inScroll = false
+        var v = touches.first?.view
+        while let view = v, view !== self.view {
+            // Text fields behave like iOS's own: no click when placing the caret.
+            if view.ownsTouchFeedback || view is UITextField { return }
+            if control == nil, let c = view as? UIControl { control = c } else if control != nil, view is UIScrollView { inScroll = true }
+            v = view.superview
+        }
+        guard let control, control.isEnabled else { return }
+        // Recognizers see the touch before the control does, so this action fires for this very touch.
+        control.addAction(UIAction(identifier: Self.actionID) { [weak self] _ in self?.onFeedback?() },
+                          for: inScroll ? .touchUpInside : .touchDown)
+    }
+}
+
 final class RoundPanelButton: UIButton {
     init(symbol: String, label: String, theme: KeyboardTheme, action: @escaping () -> Void) {
         super.init(frame: .zero)
@@ -197,6 +241,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         delete.tintColor = theme.stripText
         delete.accessibilityLabel = "Delete"
         delete.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        delete.ownsTouchFeedback = true
         delete.addAction(UIAction { [weak self] _ in
             self?.onDelete?()
             self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
@@ -420,6 +465,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             let b = UIButton(type: .system)
             b.setTitle(v, for: .normal)
             b.titleLabel?.font = .systemFont(ofSize: 30)
+            b.ownsTouchFeedback = true
             b.addAction(UIAction { [weak self] _ in self?.onTouchFeedback?() }, for: .touchDown)
             b.addAction(UIAction { [weak self] _ in
                 var tones = UserDefaults.standard.dictionary(forKey: Self.toneKey) as? [String: String] ?? [:]
@@ -800,6 +846,7 @@ final class TextEditPanel: UIView {
                 var a = $0; a.font = .systemFont(ofSize: 12); return a
             }
             let b = UIButton(configuration: c)
+            b.ownsTouchFeedback = true   // Its own feedback ticks on every auto-repeat step too.
             b.accessibilityLabel = title ?? symbol
             b.addAction(UIAction { [weak self] _ in
                 self?.onFeedback?(action)

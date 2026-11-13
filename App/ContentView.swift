@@ -79,6 +79,7 @@ struct ContentView: View {
             switch url.host {
             case "fullaccess": showFullAccess = true
             case "pastepermission": showPastePermission = true
+            case "autofill": path = NavigationPath([Route.autofill])
             default: path = NavigationPath([Route.preferences])
             }
         }

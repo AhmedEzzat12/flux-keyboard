@@ -9,6 +9,8 @@ struct StripSuggestion: Equatable {
     var autofillReplacing: Int? = nil
     /// A saved card: the number is only read (with Face ID) when tapped.
     var cardID: UUID? = nil
+    /// "Add your email ›": the field wants details Flux doesn't have yet; opens the app's AutoFill screen.
+    var opensAutoFillSetup = false
 }
 
 enum ToolbarAction: CaseIterable {
@@ -433,6 +435,7 @@ final class SuggestionStrip: UIView {
         b.titleLabel?.adjustsFontSizeToFitWidth = true
         b.titleLabel?.minimumScaleFactor = 0.6
         b.titleLabel?.lineBreakMode = .byClipping
+        b.ownsTouchFeedback = true
         b.addAction(UIAction { [weak self] _ in self?.onSuggestionTouchDown?() }, for: .touchDown)
         b.addAction(UIAction { [weak self] _ in
             guard let self, self.current.indices.contains(index) else { return }

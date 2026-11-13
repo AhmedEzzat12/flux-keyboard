@@ -115,6 +115,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         popupLayer.isUserInteractionEnabled = false
         root.addSubview(popupLayer)
         wireStrip()
+        let controlFeedback = ControlFeedbackRecognizer(target: nil, action: nil)
+        controlFeedback.onFeedback = { [weak self] in self?.panelFeedback() }
+        root.addGestureRecognizer(controlFeedback)
 
         heightConstraint = root.heightAnchor.constraint(equalToConstant: 260)
         heightConstraint?.priority = UILayoutPriority(999)
@@ -903,6 +906,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 strip.show(.suggestions(items))
                 return
             }
+            // A field Flux could fill, but nothing is saved for it yet: say so, one tap from setting it up.
+            if !AppGroup.defaults.bool(forKey: SettingKey.autofillEditorOpen),
+               let prompt = AutoFillSuggester.setupPrompt(
+                profile: autofillProfile, hasCards: Self.isCardField(proxy.textContentType) && !savedCards.isEmpty,
+                contentType: proxy.textContentType, keyboardType: proxy.keyboardType ?? .default, before: before) {
+                strip.show(.suggestions([StripSuggestion(text: prompt + " ›", opensAutoFillSetup: true)]))
+                return
+            }
         }
         let t = proxy.keyboardType ?? .default
         let numeric = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(t)
@@ -989,6 +1000,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func pick(_ s: StripSuggestion) {
+        if s.opensAutoFillSetup {
+            openContainerApp(path: "autofill")
+            return
+        }
         if let id = s.cardID {
             showCardsOnce = false
             Task { @MainActor [weak self] in
@@ -1092,7 +1107,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.updateSuggestions()
         }
         strip.onLongPress = { [weak self] s in
-            guard let self, !s.isEmoji, !s.isVerbatim else { return }
+            guard let self, !s.isEmoji, !s.isVerbatim, !s.opensAutoFillSetup, s.autofillReplacing == nil else { return }
             self.strip.show(.confirmRemove(s.text))
         }
         strip.onConfirmRemove = { [weak self] confirmed in
@@ -1946,6 +1961,7 @@ final class EmojiSearchBar: UIView {
             b.setTitle(e, for: .normal)
             b.titleLabel?.font = .systemFont(ofSize: 28)
             b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.ownsTouchFeedback = true
             // Feedback on the pick, not on touch down: dragging the row to scroll mustn't vibrate.
             b.addAction(UIAction { [weak self] _ in
                 self?.onTouchFeedback?()
