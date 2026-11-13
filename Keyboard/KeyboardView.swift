@@ -126,7 +126,10 @@ final class KeyboardView: UIView {
             let y = weights[..<r].reduce(0, +) * unitHeight
             let rowHeight = weights[r] * unitHeight
             for key in row {
-                let frame = CGRect(x: x, y: y, width: key.width * unitWidth, height: rowHeight).integral
+                // Snap each edge once to the pixel grid, so neighbours share an edge and equal keys get equal
+                // widths. (`.integral` rounded every key outward on its own, making some up to 2pt wider.)
+                let frame = CGRect(x: snap(x), y: snap(y), width: snap(x + key.width * unitWidth) - snap(x),
+                                   height: snap(y + rowHeight) - snap(y))
                 cells[index].frame = frame
                 cells[index].view.frame = frame
                 if key.isLetter, let c = key.character?.lowercased().first {
@@ -139,6 +142,11 @@ final class KeyboardView: UIView {
         }
         let letterRow = rows.first(where: { $0.contains { $0.isLetter } })
         keyWidth = area.width / max(letterRow?.reduce(0) { $0 + $1.width } ?? maxUnits, 10)
+    }
+
+    private func snap(_ v: CGFloat) -> CGFloat {
+        let scale = window?.screen.scale ?? traitCollection.displayScale
+        return (v * scale).rounded() / scale
     }
 
     func update(theme: KeyboardTheme) {
