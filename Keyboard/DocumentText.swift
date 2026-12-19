@@ -24,11 +24,13 @@ enum DocumentText {
         let complete: Bool
     }
 
+    /// Reads the whole field and puts the cursor back where it was. Stops early if the task is cancelled.
     static func readAll(_ proxy: UITextDocumentProxy) async -> Snapshot {
-        await moveToEnd(proxy)
+        let fromEnd = await moveToEnd(proxy)
         var collected = ""
         var complete = true
         for _ in 0..<200 {
+            if Task.isCancelled { complete = false; break }
             let before = proxy.documentContextBeforeInput ?? ""
             if before.isEmpty { break }
             collected = before + collected
@@ -41,24 +43,34 @@ enum DocumentText {
                 break
             }
         }
-        await moveToEnd(proxy)
-        if !complete {
-            let visible = (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
-            return Snapshot(text: visible, complete: false)
+        var text = collected
+        if complete {
+            // The cursor is at the start: one move back to where the user left it.
+            proxy.adjustTextPosition(byCharacterOffset: offset(of: collected) - fromEnd)
+        } else {
+            await moveToEnd(proxy)
+            text = (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
+            proxy.adjustTextPosition(byCharacterOffset: -fromEnd)
         }
-        return Snapshot(text: collected, complete: true)
+        await settleAfterEdit()
+        return Snapshot(text: text, complete: complete)
     }
 
-    static func moveToEnd(_ proxy: UITextDocumentProxy) async {
+    /// Moves the cursor to the end and returns how far it moved (UTF-16 units).
+    @discardableResult
+    static func moveToEnd(_ proxy: UITextDocumentProxy) async -> Int {
+        var moved = 0
         for _ in 0..<200 {
             let after = proxy.documentContextAfterInput ?? ""
-            if after.isEmpty { return }
+            if after.isEmpty { break }
             proxy.adjustTextPosition(byCharacterOffset: offset(of: after))
+            moved += offset(of: after)
             await settleAfterEdit()
         }
+        return moved
     }
 
-    /// Replaces `original` (the whole field, cursor at its end) with `corrected`,
+    /// Replaces `original` (the whole field) with `corrected`,
     /// touching only the part that changed so long texts stay fast.
     static func replaceAll(_ proxy: UITextDocumentProxy, original: String, corrected: String) async {
         let a = Array(original), b = Array(corrected)
