@@ -32,6 +32,7 @@ struct Key {
     var alternates: [String] = []
     var isSpecial: Bool = false
     var isAccent: Bool = false  // Drawn with the accent color (action return key)
+    var isDimmed: Bool = false  // Grayed out: return in an empty field that needs text first
     /// Show the alternates popup as soon as the key is touched (tashkeel key).
     var instantAlternates = false
     /// Small caption in the corner of the space bar ("EN", "ع").
@@ -66,6 +67,7 @@ struct LayoutContext {
     var keyboardType: UIKeyboardType
     var returnKeyType: UIReturnKeyType
     var needsGlobe: Bool
+    var returnDisabled = false
 }
 
 enum LayoutBuilder {
@@ -360,7 +362,8 @@ enum LayoutBuilder {
         default: key.symbol = arabic ? "return.right" : "return.left"
         }
         // iOS highlights action return keys; Material themes always do.
-        key.isAccent = ctx.returnKeyType != .default || !ctx.theme.isNative
+        key.isAccent = !ctx.returnDisabled && (ctx.returnKeyType != .default || !ctx.theme.isNative)
+        key.isDimmed = ctx.returnDisabled
         return key
     }
 }

@@ -89,6 +89,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var keyboardType: Int
         var returnKeyType: Int
         var needsGlobe: Bool
+        var returnDisabled: Bool
     }
 
     // MARK: Lifecycle
@@ -131,6 +132,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             _ = EmojiData.keywordIndex
             Lexicon.shared.warmUpChecker()
             Lexicon.arabic.warmUpChecker()
+            Lexicon.shared.loadGlideWords()
         }
         requestSupplementaryLexicon { lex in
             Lexicon.shared.addSupplementary(lex)
@@ -191,6 +193,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // iOS only knows for sure whether the globe key is needed once the keyboard is on screen.
+        // Skipped when nothing changed.
+        if mode == .keys { rebuild() }
         // Safety net: if iOS never gives the keyboard the height it asked for (an iPad floating keyboard,
         // a host that limits it), show the keys anyway instead of leaving them invisible.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.revealKeys() }
@@ -403,6 +408,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
     }
 
+    /// The app asked for return to stay off until there is text (search and chat fields do).
+    /// Needs every signal to say "empty", so a host that reports text late can't lock the key.
+    private var returnDisabled: Bool {
+        guard activeField == nil, proxy.enablesReturnKeyAutomatically ?? false else { return false }
+        return !proxy.hasText && before.isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
+    }
+
     private func rebuild() {
         let effectiveShift: ShiftState = language == .arabic ? .off : shift
         let keyboardType = textDocumentProxy.keyboardType ?? .default
@@ -410,12 +422,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let globe = needsInputModeSwitchKey
         let signature = LayoutSignature(page: page, shift: effectiveShift, language: language, settings: settings,
                                         dark: isDark, keyboardType: keyboardType.rawValue,
-                                        returnKeyType: returnKeyType.rawValue, needsGlobe: globe)
+                                        returnKeyType: returnKeyType.rawValue, needsGlobe: globe,
+                                        returnDisabled: returnDisabled)
         guard signature != builtLayout else { return }
         builtLayout = signature
         let ctx = LayoutContext(page: page, shift: effectiveShift, layout: settings.layout,
                                 language: language, settings: settings, theme: theme,
-                                keyboardType: keyboardType, returnKeyType: returnKeyType, needsGlobe: globe)
+                                keyboardType: keyboardType, returnKeyType: returnKeyType, needsGlobe: globe,
+                                returnDisabled: returnDisabled)
         let rows = LayoutBuilder.build(ctx)
         let compactFirst = page == .letters && settings.numberRow && rows.count > 4
         keyboardView.setRows(rows, page: page, theme: theme, settings: settings,
@@ -613,9 +627,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if mode == .composePrompt, shift == .on { shift = .off; rebuild() }
             return
         }
-        if mode == .emojiSearch {
-            return
-        }
         let isWordInput = text.count == 1 && Self.isWordChar(text.first!)
         let isSeparator = text.count == 1 && ".,!?;:".contains(text)
 
@@ -653,7 +664,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func commitWord(separator: String) {
         let word = currentWord
         let previous = previousWord
-        if autocorrectAllowed, !word.isEmpty, !rejectedCorrections.contains(word.lowercased()) {
+        if autocorrectAllowed, !word.isEmpty, !Lexicon.isInsideAddress(before), !rejectedCorrections.contains(word.lowercased()) {
             let set = (suggestionSet?.typed == word) ? suggestionSet : lexicon.suggestions(for: word, previous: previous)
             if let correction = set?.autocorrect, correction != word {
                 deleteCharacters(word.count)
@@ -704,6 +715,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func returnKey() {
         if mode == .emojiSearch { return }
         if mode == .composePrompt { startCompose(); return }
+        if returnDisabled { return }
         if !currentWord.isEmpty, proxy.returnKeyType == .default || proxy.returnKeyType == nil {
             commitWord(separator: "\n")
         } else {
@@ -726,12 +738,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             // Undo autocorrect: restore what the user actually typed.
             deleteCharacters(ac.corrected.count + ac.separator.count)
             proxy.insertText(ac.original)
+            // Learned when the word is finished, like any other: learning it here too would count one
+            // undo as two uses and turn this correction off for good.
             rejectedCorrections.insert(ac.original.lowercased())
-            if learningAllowed { lexicon.learn(ac.original, previous: previousWord, weight: 2) }
+            if learningAllowed { lexicon.unlearn(ac.corrected, previous: previousWord) }
             lastAutocorrect = nil
         } else if let glide = lastGlide, text.hasSuffix(glide.word) {
             // Gboard deletes a whole glided word at once.
             deleteCharacters(glide.word.count + (glide.spaceBefore ? 1 : 0))
+            if learningAllowed { lexicon.unlearn(glide.word, previous: currentWord.isEmpty ? previousWord : currentWord) }
             lastGlide = nil
         } else {
             proxy.deleteBackward()
@@ -851,14 +866,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Suggestions
 
-    /// Updates the suggestion bar once the current events are handled, so a burst of key presses
-    /// (or a key press followed by the host's textDidChange) computes suggestions once.
     private static func isCardField(_ type: UITextContentType?) -> Bool {
         guard let type else { return false }
         return [.creditCardNumber, .creditCardExpiration, .creditCardExpirationMonth, .creditCardExpirationYear,
                 .creditCardName, .creditCardGivenName, .creditCardFamilyName, .creditCardSecurityCode].contains(type)
     }
 
+    /// Updates the suggestion bar once the current events are handled, so a burst of key presses
+    /// (or a key press followed by the host's textDidChange) computes suggestions once.
     private func setNeedsSuggestions() {
         guard !suggestionsPending else { return }
         suggestionsPending = true
@@ -895,12 +910,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         // The user's own details first, like iOS AutoFill (also in phone-pad fields).
         if settings.autofill, !(proxy.isSecureTextEntry ?? false) {
+            let copiedCode = copiedCodeSource()
             let offers = AutoFillSuggester.offers(
                 profile: autofillProfile, contentType: proxy.textContentType, keyboardType: proxy.keyboardType ?? .default,
                 before: before, currentWord: currentWord,
-                clipboardText: copiedCodeSource())
+                clipboardText: copiedCode)
             if !offers.isEmpty {
-                let code = AutoFillSuggester.oneTimeCode(in: copiedCodeSource())
+                let code = AutoFillSuggester.oneTimeCode(in: copiedCode)
                 var items = offers.map {
                     StripSuggestion(text: $0.value, autofillReplacing: $0.replacing, isCopiedCode: $0.value == code)
                 }
@@ -957,7 +973,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             var left: StripSuggestion
             var middle: StripSuggestion
             var others = set.candidates
-            if let auto = set.autocorrect, autocorrectAllowed, !rejectedCorrections.contains(word.lowercased()) {
+            if let auto = set.autocorrect, autocorrectAllowed, !Lexicon.isInsideAddress(before), !rejectedCorrections.contains(word.lowercased()) {
                 left = StripSuggestion(text: word, isVerbatim: true)
                 middle = StripSuggestion(text: auto, isPrimary: true)
                 others.removeAll { $0 == auto }
@@ -984,7 +1000,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let prev = previousWord
             var items = lexicon.predictions(after: prev, sentenceStart: atSentenceStart)
                 .map { StripSuggestion(text: shift.isUpper ? $0.prefix(1).uppercased() + $0.dropFirst() : $0) }
-            if items.count >= 2 { items[1].isPrimary = true; items.swapAt(0, 1) }
+            if items.count >= 2 { items[0].isPrimary = true; items.swapAt(0, 1) }   // Best guess in the middle.
             if settings.emojiSuggestions, let prev, let emoji = EmojiData.suggestions(for: prev).first, items.count >= 3 {
                 items[2] = StripSuggestion(text: emoji, isEmoji: true)
             }
@@ -1044,7 +1060,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             let replacement = lexicon.matchCase(s.text, to: glide.word)
             proxy.insertText(replacement)
             lastGlide = (replacement, glide.alternatives.filter { $0 != s.text } + [glide.word], glide.spaceBefore)
-            if learningAllowed { lexicon.learn(replacement, previous: previousWord) }
+            if learningAllowed {
+                lexicon.unlearn(glide.word, previous: previousWord)
+                lexicon.learn(replacement, previous: previousWord)
+            }
             updateSuggestions()
             return
         }

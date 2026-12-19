@@ -82,7 +82,7 @@ final class KeyView: UIView {
         configureContent()
         applyColors()
         isAccessibilityElement = true
-        accessibilityTraits = .keyboardKey
+        accessibilityTraits = key.isDimmed ? [.keyboardKey, .notEnabled] : .keyboardKey
         accessibilityLabel = accessibilityText
     }
 
@@ -99,6 +99,7 @@ final class KeyView: UIView {
         configureContent()
         applyColors()
         accessibilityLabel = accessibilityText
+        accessibilityTraits = key.isDimmed ? [.keyboardKey, .notEnabled] : .keyboardKey
         setNeedsLayout()
     }
 
@@ -180,6 +181,7 @@ final class KeyView: UIView {
         if !showBorders && !key.isAccent && !isHighlighted {
             fill = .clear
         }
+        if key.isDimmed { text = text.withAlphaComponent(0.35) }
         cap.backgroundColor = fill
         label.textColor = text
         iconView.tintColor = text
