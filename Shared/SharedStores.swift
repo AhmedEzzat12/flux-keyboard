@@ -1,5 +1,6 @@
 import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 
 /// A word the user added in the app, optionally with a shortcut ("omw" -> "On my way!").
 struct PersonalEntry: Codable, Identifiable, Hashable {
@@ -80,18 +81,45 @@ enum ClipboardStore {
         removeOrphanImages(keeping: Set(trimmed.compactMap(\.imageFile)))
     }
 
-    static func add(_ text: String) {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+    /// The whole history is loaded into the keyboard's small memory, so huge copies (a pasted log) aren't kept.
+    static let maxTextLength = 100_000
+
+    /// Returns false if the text wasn't saved (empty or too long).
+    @discardableResult
+    static func add(_ text: String) -> Bool {
+        guard text.utf16.count <= maxTextLength,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         var items = load()
         let wasPinned = items.first(where: { $0.text == text })?.pinned ?? false
         items.removeAll { $0.text == text && !$0.isImage }
         items.insert(ClipboardItem(text: text, pinned: wasPinned), at: 0)
         save(items)
+        return true
+    }
+
+    private static let maxImageSide: CGFloat = 2048
+
+    /// The copied image, already shrunk. `pasteboard.image` decodes at full size first (a 48 MP photo is
+    /// ~190 MB, and iOS kills keyboards well below that), so read the compressed data and let ImageIO
+    /// decode it straight to the small size.
+    private static func readImage(_ pasteboard: UIPasteboard) -> UIImage? {
+        let type = pasteboard.types.first { UTType($0)?.conforms(to: .image) == true }
+        guard let type, let data = pasteboard.data(forPasteboardType: type) else { return pasteboard.image }
+        return shrunkImage(from: data)
+    }
+
+    static func shrunkImage(from data: Data, maxSide: CGFloat = maxImageSide) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxSide,
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     static func add(image: UIImage) {
-        let scaled = image.downscaled(maxSide: 1200)
+        let scaled = image.downscaled(maxSide: maxImageSide)
         guard let data = scaled.jpegData(compressionQuality: 0.82) else { return }
         let name = UUID().uuidString + ".jpg"
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
@@ -163,12 +191,9 @@ enum ClipboardStore {
         if pasteboard.hasStrings || pasteboard.hasURLs {
             // Can come back nil if iOS refused the read (app not in the foreground, paste denied).
             guard let text = readText(pasteboard) else { return nil }
-            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                add(text)
-                saved = load().first
-            }
+            if add(text) { saved = load().first }
         } else if pasteboard.hasImages {
-            guard let image = pasteboard.image else { return nil }
+            guard let image = readImage(pasteboard) else { return nil }
             add(image: image)
             saved = load().first
         }
@@ -226,11 +251,14 @@ enum ClipboardStore {
 }
 
 extension UIImage {
+    /// `maxSide` is in pixels, whatever the image's or the screen's scale.
     func downscaled(maxSide: CGFloat) -> UIImage {
-        let longest = max(size.width, size.height)
+        let longest = max(size.width, size.height) * scale
         guard longest > maxSide else { return self }
-        let scale = maxSide / longest
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        return UIGraphicsImageRenderer(size: target).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+        let ratio = maxSide / longest * scale
+        let target = CGSize(width: (size.width * ratio).rounded(), height: (size.height * ratio).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
     }
 }
