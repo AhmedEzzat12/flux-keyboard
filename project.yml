@@ -69,3 +69,19 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zod.flux.keyboard
         CODE_SIGN_ENTITLEMENTS: Keyboard/FluxKeyboardExtension$(FLUX_ENT_SUFFIX).entitlements
+  # Logic tests: compiles the keyboard's own sources into the test bundle, so no host app is needed.
+  FluxKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - path: Keyboard
+        excludes: ["*.entitlements", "Info.plist", "*.xcprivacy"]
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zod.flux.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FLUX_TESTS
+    scheme:
+      testTargets: [FluxKeyboardTests]

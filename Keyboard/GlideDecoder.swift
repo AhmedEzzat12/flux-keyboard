@@ -50,6 +50,15 @@ enum GlideDecoder {
     /// Monotonic alignment of each letter to its nearest point on the user path.
     /// Returns the mean distance, or nil if any letter is too far from the path.
     private static func alignmentCost(letters: [CGPoint], user: [CGPoint], limit: CGFloat) -> CGFloat? {
+        // Reject words with a letter far from the path first: that's most of them, and it's the cheap check.
+        let near = limit * limit
+        for letter in letters {
+            let reached = user.contains { p in
+                let dx = p.x - letter.x, dy = p.y - letter.y
+                return dx * dx + dy * dy <= near
+            }
+            if !reached { return nil }
+        }
         let n = user.count, m = letters.count
         var prev = [CGFloat](repeating: .greatestFiniteMagnitude, count: n)
         // First letter is anchored to the start of the path, last letter to the end.
@@ -66,11 +75,6 @@ enum GlideDecoder {
         }
         let total = prev[n - 1]
         guard total < .greatestFiniteMagnitude else { return nil }
-        // Reject words with a letter far from the path.
-        for letter in letters {
-            let nearest = user.map { distance(letter, $0) }.min() ?? .greatestFiniteMagnitude
-            if nearest > limit { return nil }
-        }
         return total / CGFloat(m)
     }
 
@@ -80,22 +84,23 @@ enum GlideDecoder {
         guard total > 0 else { return Array(repeating: points[0], count: count) }
         let step = total / CGFloat(count - 1)
         var out = [points[0]]
+        out.reserveCapacity(count + 1)
         var acc: CGFloat = 0
-        var pts = points
+        var from = points[0]
         var i = 1
-        while i < pts.count {
-            let d = distance(pts[i - 1], pts[i])
+        while i < points.count, out.count < count {
+            let to = points[i]
+            let d = distance(from, to)
             if acc + d >= step, d > 0 {
                 let t = (step - acc) / d
-                let q = CGPoint(x: pts[i - 1].x + t * (pts[i].x - pts[i - 1].x),
-                                y: pts[i - 1].y + t * (pts[i].y - pts[i - 1].y))
-                out.append(q)
-                pts.insert(q, at: i)
+                from = CGPoint(x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y))
+                out.append(from)
                 acc = 0
             } else {
                 acc += d
+                from = to
+                i += 1
             }
-            i += 1
         }
         while out.count < count { out.append(points.last!) }
         return Array(out.prefix(count))

@@ -67,6 +67,35 @@ final class Lexicon {
         "theyve", "theyll", "youd", "wheres", "whos", "hows", "yall", "lets",
     ]
 
+    /// Words "lets" follows when it means "let's" ("so lets go"). Elsewhere it's the verb ("he lets me").
+    private static let beforeLets: Set<String> = ["so", "now", "ok", "okay", "then", "and", "but", "please", "yes", "yeah",
+                                                  "hey", "hi", "guys", "well", "cool", "great", "alright"]
+
+    private func isForcedContraction(_ lower: String, previous: String?) -> Bool {
+        guard language == .english, Self.forcedContractions.contains(lower) else { return false }
+        guard lower == "lets", let previous else { return true }
+        return Self.beforeLets.contains(previous.lowercased())
+    }
+
+    /// Codes, acronyms and names aren't misspellings: "h2o", "NASA", "iPhone", "McDonald".
+    static func looksDeliberate(_ word: String) -> Bool {
+        word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase)
+    }
+
+    /// True when the word ending `before` is part of a handle, tag, link, path or address
+    /// ("@sara", "#tbt", "example.co", "me@site"), which must be left exactly as typed.
+    static func isInsideAddress(_ before: String) -> Bool {
+        guard let token = before.split(whereSeparator: \.isWhitespace).last, before.last?.isWhitespace == false else { return false }
+        if token.contains(where: { "@#/\\_~".contains($0) }) || token.lowercased().hasPrefix("www.") { return true }
+        // A dot straight after a letter or digit and before this word: "example.co", but not "...so" or "end. So".
+        var afterDot = false
+        for c in token.reversed() {
+            if afterDot { return c.isLetter || c.isNumber }
+            if c == "." { afterDot = true } else if !(c.isLetter || c.isNumber || c == "'" || c == "’") { return false }
+        }
+        return false
+    }
+
     func loadIfNeeded() {
         loadLock.lock()
         defer { loadLock.unlock() }
@@ -177,7 +206,7 @@ final class Lexicon {
         if rank[lower] != nil || supplementaryWords.contains(lower) { return true }
         if (learned.unigrams[lower] ?? 0) >= 2 { return true }
         if personal.contains(where: { $0.word.lowercased() == lower }) { return true }
-        if language == .english && Self.forcedContractions.contains(lower) { return false }
+        if language == .english && lower != "lets" && Self.forcedContractions.contains(lower) { return false }
         // Without a system dictionary we can't tell; treat unknown words as fine so we don't over-correct.
         guard checkerAvailable else { return true }
         if let cached = knownCache[word] { return cached }
@@ -283,11 +312,11 @@ final class Lexicon {
         ranking = ranking.map { k in ranked[safe: rank[k] ?? -1] ?? personal.first { $0.word.lowercased() == k }?.word ?? k }
 
         var autocorrect: String?
-        if language == .english, let fixed = contractionKeys[lower], Self.forcedContractions.contains(lower) {
-            autocorrect = fixed
+        if let fixed = contractionKeys[lower], isForcedContraction(lower, previous: previous) {
+            autocorrect = matchCase(fixed, to: typed)
         } else if language == .english && lower == "i" {
             autocorrect = "I"
-        } else if !known, lower.count >= 2, let best = ranking.first {
+        } else if !known, lower.count >= 2, !Self.looksDeliberate(typed), let best = ranking.first {
             // The best candidate overall wins, whether it is a spelling fix or a completion.
             let bestLower = best.lowercased()
             let allowed: Bool
@@ -340,6 +369,23 @@ final class Lexicon {
 
     // MARK: Glide candidates
 
+    /// Extra English words by first then last letter. Only glide typing needs them: for tapped words
+    /// Apple's spell checker already covers the rest of the dictionary.
+    private var glideWords: [Character: [Character: [String]]] = [:]
+    private let glideLock = NSLock()
+
+    /// Call on a background queue.
+    func loadGlideWords() {
+        guard language == .english else { return }
+        glideLock.lock()
+        defer { glideLock.unlock() }
+        guard glideWords.isEmpty else { return }
+        for w in GlideWords.list.utf8.split(whereSeparator: { $0 == 32 || $0 == 10 }) {
+            guard let f = w.first, let l = w.last, let word = String(w) else { continue }
+            glideWords[Character(UnicodeScalar(f)), default: [:]][Character(UnicodeScalar(l)), default: []].append(word)
+        }
+    }
+
     func glideCandidates(first: Set<Character>, last: Set<Character>) -> [String] {
         loadIfNeeded()
         var out: [String] = []
@@ -348,6 +394,10 @@ final class Lexicon {
                 let letters = e.lower.filter { $0.isLetter }
                 if letters.count >= 2, let l = letters.last, last.contains(l) { out.append(e.word) }
             }
+        }
+        if glideLock.try() {   // Never waits: without the extra words, the ranked list still works.
+            for f in first { for l in last { out += glideWords[f]?[l] ?? [] } }
+            glideLock.unlock()
         }
         for (w, c) in learned.unigrams where c >= 2 && rank[w] == nil {
             let letters = w.filter { $0.isLetter }
@@ -373,6 +423,19 @@ final class Lexicon {
         learned.blocked.remove(lower)
         unsavedChanges += 1
         if unsavedChanges >= 15 { save() }
+    }
+
+    /// Takes back one `learn`, for a word Flux guessed wrong and the user removed.
+    func unlearn(_ word: String, previous: String?) {
+        loadIfNeeded()
+        let lower = word.lowercased()
+        func lowered(_ count: Int?) -> Int? { count.flatMap { $0 > 1 ? $0 - 1 : nil } }
+        learned.unigrams[lower] = lowered(learned.unigrams[lower])
+        if let prev = previous?.lowercased(), var next = learned.bigrams[prev] {
+            next[lower] = lowered(next[lower])
+            learned.bigrams[prev] = next.isEmpty ? nil : next
+        }
+        unsavedChanges += 1
     }
 
     func block(_ word: String) {
