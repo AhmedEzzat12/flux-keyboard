@@ -91,6 +91,8 @@ final class SuggestionStrip: UIView {
     private var lastKind = ""
     /// What the bar shows right now, to skip redrawing identical content (most key presses re-send it).
     private var lastSignature = ""
+    /// The same content, kept to redraw it when the colors change.
+    private var lastContent: StripContent?
     /// Reused for every word suggestion instead of building new buttons on each key press.
     private var suggestionButtons: [UIButton] = []
     private var suggestionSeparators: [UIView] = []
@@ -148,6 +150,8 @@ final class SuggestionStrip: UIView {
                 suggestionButtons = []
                 suggestionSeparators = []
                 shownSuggestionCount = 0
+                // Now, not on the next key press: until then black words stayed on a dark keyboard.
+                if let lastContent { show(lastContent) }
             }
         }
         dismissButton.tintColor = iconColor
@@ -200,6 +204,7 @@ final class SuggestionStrip: UIView {
             return
         }
         pendingContent = nil
+        lastContent = value
         let kind: String
         let signature: String
         switch value {
