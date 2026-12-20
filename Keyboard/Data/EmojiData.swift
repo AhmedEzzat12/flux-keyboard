@@ -69,6 +69,7 @@ enum EmojiData {
         "smile": ["😊", "😄"], "laugh": ["😂", "😆"], "wink": ["😉"], "shock": ["😱"], "facepalm": ["🤦"], "shrug": ["🤷"],
         "sparkle": ["✨"], "magic": ["✨", "🪄"], "rocket": ["🚀"], "idea": ["💡"], "check": ["✅"], "done": ["✅"],
         "time": ["⏰"], "book": ["📚"], "school": ["🏫", "📚"], "baby": ["👶"], "family": ["👪"], "friend": ["🤝"],
+        "usa": ["🇺🇸"], "uk": ["🇬🇧"], "uae": ["🇦🇪"], "ksa": ["🇸🇦"],
     ]
 
     static let all: [String] = categories.flatMap { $0.emoji }
@@ -81,7 +82,7 @@ enum EmojiData {
         for e in all {
             for word in (names[e] ?? "").split(separator: " ") {
                 let w = String(word)
-                guard w.count > 2, !["face", "with", "and", "sign", "symbol", "the", "of"].contains(w) else { continue }
+                guard w.count > 2, !["face", "flag", "islands", "with", "and", "sign", "symbol", "the", "of"].contains(w) else { continue }
                 if index[w]?.contains(e) != true { index[w, default: []].append(e) }
             }
         }
@@ -90,7 +91,18 @@ enum EmojiData {
         return index
     }()
 
+    /// "egypt مصر" for 🇪🇬: the Unicode name of a flag is only "regional indicator symbol letter e…".
+    private static func flagName(_ emoji: String) -> String? {
+        let scalars = emoji.unicodeScalars
+        guard scalars.count == 2, scalars.allSatisfy({ (0x1F1E6...0x1F1FF).contains($0.value) }) else { return nil }
+        let code = String(String.UnicodeScalarView(scalars.compactMap { Unicode.Scalar($0.value - 0x1F1E6 + 65) }))
+        let names = [english, arabic].compactMap { $0.localizedString(forRegionCode: code)?.lowercased() }
+        return (names + ["flag"]).joined(separator: " ")
+    }
+    private static let english = Locale(identifier: "en"), arabic = Locale(identifier: "ar")
+
     static func name(of emoji: String) -> String {
+        if let flag = flagName(emoji) { return flag }
         let s = NSMutableString(string: emoji) as CFMutableString
         CFStringTransform(s, nil, kCFStringTransformToUnicodeName, false)
         // "\N{GRINNING FACE}\N{VARIATION SELECTOR-16}" -> "grinning face"
@@ -112,14 +124,27 @@ enum EmojiData {
     static func search(_ query: String) -> [String] {
         let terms = query.lowercased().split(separator: " ").map(String.init)
         guard !terms.isEmpty else { return [] }
-        var results: [String] = []
-        if let exact = keywordIndex[terms[0]] { results += exact }
-        for e in all where !results.contains(e) {
-            let n = names[e] ?? ""
-            if terms.allSatisfy({ n.contains($0) }) { results.append(e) }
+        // Hand-picked matches, then whole words, then words starting with what was typed so far.
+        // Never the middle of a word: "ok" isn't "broken".
+        var results = terms.count == 1 ? keywordIndex[terms[0]] ?? [] : []
+        var seen = Set(results), starts: [String] = []
+        for e in all where !seen.contains(e) {
+            let words = searchWords[e] ?? []
+            guard terms.allSatisfy({ t in words.contains { $0.hasPrefix(t) } }) else { continue }
+            seen.insert(e)
+            if terms.allSatisfy(words.contains) { results.append(e) } else { starts.append(e) }
         }
-        return results
+        results += starts
+        return results.isEmpty ? keywordIndex[terms[0]] ?? [] : results
     }
+
+    /// Every word each emoji can be found by: its name plus the hand-picked keywords.
+    static let searchWords: [String: [String]] = {
+        var words = names.mapValues { $0.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init) }
+        for (key, emoji) in extraKeywords { for e in emoji { words[e, default: []].append(key) } }
+        for (key, emoji) in ArabicData.emojiKeywords { for e in emoji { words[e, default: []].append(key) } }
+        return words
+    }()
 
     private static func list(_ s: String) -> [String] {
         s.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init)

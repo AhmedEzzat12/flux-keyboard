@@ -130,6 +130,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             // Suggestions were skipped while this loaded; show them now.
             DispatchQueue.main.async { self?.setNeedsSuggestions() }
             _ = EmojiData.keywordIndex
+            _ = EmojiData.searchWords
             Lexicon.shared.warmUpChecker()
             Lexicon.arabic.warmUpChecker()
             Lexicon.shared.loadGlideWords()
