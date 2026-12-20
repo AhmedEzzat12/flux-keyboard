@@ -253,7 +253,9 @@ final class SuggestionStrip: UIView {
         switch value {
         case .toolbar:
             dismissButton.isHidden = false
-            content.distribution = .equalSpacing
+            // Equal shares fit every width (fixed ones squashed the last icon on narrower iPhones), and
+            // leave no dead gaps between the buttons.
+            content.distribution = .fillEqually
             content.isLayoutMarginsRelativeArrangement = true
             content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
             do {
@@ -273,8 +275,11 @@ final class SuggestionStrip: UIView {
                     lock.tintColor = iconColor.withAlphaComponent(0.45)
                     lock.accessibilityLabel = "Full Access is off"
                     lock.addAction(UIAction { [weak self] _ in self?.onFullAccessChip?() }, for: .touchUpInside)
-                    lock.widthAnchor.constraint(equalToConstant: 22).isActive = true
+                    if clipChip != nil { lock.widthAnchor.constraint(equalToConstant: 22).isActive = true }
                     content.addArrangedSubview(lock)
+                }
+                if clipChip == nil {
+                    for b in content.arrangedSubviews { b.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true }
                 }
             }
         case .suggestions(let items):
@@ -344,7 +349,6 @@ final class SuggestionStrip: UIView {
         b.tintColor = iconColor
         b.accessibilityLabel = action.title
         b.addAction(UIAction { [weak self] _ in self?.onToolbar?(action) }, for: .touchUpInside)
-        b.widthAnchor.constraint(equalToConstant: 34).isActive = true
         return b
     }
 
