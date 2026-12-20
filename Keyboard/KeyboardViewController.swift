@@ -280,8 +280,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var h = stripHeight + rows * rowHeight + 4
         if mode == .emojiSearch { h += 44 }
         // Like iOS, the emoji keyboard grows a little so five rows of emoji fit (not in landscape, where
-        // height is scarce and the grid shows fewer rows).
-        if mode == .emoji && !isCompactHeight { h += 28 }
+        // height is scarce and the grid shows fewer rows). With a number row they fit already.
+        if mode == .emoji && !isCompactHeight { h = max(h, stripHeight + 4 * rowHeight + 4 + 28) }
         // Writing tools needs room for the header, chips, text and Replace without squeezing.
         if mode == .proofread || mode == .compose { h = max(h, stripHeight + 4 * rowHeight + 4) + 16 }
         return h
@@ -377,20 +377,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     /// Re-themes the keys and any open panel when the field or system switched between light and dark.
     private func refreshThemeIfNeeded(force: Bool = false) {
-        let wasDark = themeIsDark
-        guard force || isDark != wasDark else { return }
+        guard force || isDark != themeIsDark else { return }
         applyTheme()
         rebuild()
-        if wasDark != themeIsDark { redrawPanelForTheme() }
     }
 
-    /// Panels take their colors when created; rebuild the open one when light/dark changes. Panels holding
-    /// results (Writing tools, Write) or a query (emoji search) are left as they are.
-    private func redrawPanelForTheme() {
-        switch mode {
-        case .menu, .emoji, .clipboard, .textEdit: setMode(mode)
-        default: break
-        }
+    /// For panels and bars: they recolor themselves when `matchThemeStyle` switches them to light or dark.
+    private var panelTheme: KeyboardTheme {
+        KeyboardTheme.adaptive(ThemeID(rawValue: settings.themeID) ?? .system, dark: isDark)
     }
 
     /// System controls inside the keyboard (switches, menus, glass buttons, SF Symbols) follow the theme's
@@ -1226,13 +1220,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if page != .letters && page != .numberPad && page != .phonePad { page = .letters }
             rebuild()
         case .menu:
-            let p = MenuPanel(theme: theme, settings: settings, language: language, hasFullAccess: hasFullAccess,
+            let p = MenuPanel(theme: panelTheme, settings: settings, language: language, hasFullAccess: hasFullAccess,
                               animateIn: previousMode != .menu)
             p.onFullAccess = { [weak self] in self?.openContainerApp(path: "fullaccess") }
             p.onTile = { [weak self] tile in self?.handleMenu(tile) }
             panel = p
         case .emoji:
-            let p = EmojiPanel(theme: theme, lettersLabel: language == .arabic ? "أبج" : "ABC")
+            let p = EmojiPanel(theme: panelTheme, lettersLabel: language == .arabic ? "أبج" : "ABC")
             p.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
             p.onTouchFeedback = { [weak self] in self?.panelFeedback() }
             p.onDelete = { [weak self] in
@@ -1246,7 +1240,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             emojiQuery = ""
             page = .letters
             shift = .off
-            let bar = EmojiSearchBar(theme: theme)
+            let bar = EmojiSearchBar(theme: panelTheme)
             bar.onCancel = { [weak self] in self?.setMode(.emoji) }
             bar.onEmoji = { [weak self] e in self?.insertFromPanel(e, emoji: true) }
             bar.onTouchFeedback = { [weak self] in self?.panelFeedback() }
@@ -1259,12 +1253,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.focus()
         case .clipboard:
             if settings.clipboard && hasFullAccess { ClipboardStore.captureIfChanged() }
-            let p = ClipboardPanel(theme: theme, hasFullAccess: hasFullAccess, enabled: settings.clipboard)
+            let p = ClipboardPanel(theme: panelTheme, hasFullAccess: hasFullAccess, enabled: settings.clipboard)
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onPaste = { [weak self] item in self?.useClip(item) }
             panel = p
         case .textEdit:
-            let p = TextEditPanel(theme: theme)
+            let p = TextEditPanel(theme: panelTheme)
             if allSelected { p.setAllSelected(true) }
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onAction = { [weak self] a in self?.edit(a) }
@@ -1273,7 +1267,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .composePrompt:
             page = .letters
             if language != .arabic && composeQuery.isEmpty { shift = .on }
-            let bar = ComposeBar(theme: theme)
+            let bar = ComposeBar(theme: panelTheme)
             bar.onClose = { [weak self] in self?.setMode(.keys) }
             bar.onWrite = { [weak self] in self?.startCompose() }
             bar.onChange = { [weak self] in self?.fieldChanged() }
@@ -1284,13 +1278,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             rebuild()
             bar.focus()
         case .compose:
-            let p = ComposePanel(theme: theme, prompt: composeQuery)
+            let p = ComposePanel(theme: panelTheme, prompt: composeQuery)
             p.onEditPrompt = { [weak self] in self?.setMode(.composePrompt) }
             p.onRetry = { [weak self] in self?.startCompose() }
             p.onInsert = { [weak self] in self?.insertComposeDraft() }
             panel = p
         case .proofread:
-            let p = ProofreadPanel(theme: theme, scope: proofreadScopeTitle, task: writingTask)
+            let p = ProofreadPanel(theme: panelTheme, scope: proofreadScopeTitle, task: writingTask)
             p.onBack = { [weak self] in self?.setMode(.keys) }
             p.onReplace = { [weak self] in self?.applyProofread() }
             panel = p
@@ -1553,7 +1547,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func refreshEmojiSearch() {
         searchBar?.update(query: emojiQuery, results: emojiQuery.trimmingCharacters(in: .whitespaces).isEmpty
-                            ? EmojiPanel.recentOrDefault
+                            ? EmojiPanel.recentFilled
                             : EmojiData.search(emojiQuery.trimmingCharacters(in: .whitespaces)))
     }
 

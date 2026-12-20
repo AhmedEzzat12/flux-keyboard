@@ -107,8 +107,6 @@ final class SuggestionStrip: UIView {
         self.theme = theme
         super.init(frame: .zero)
         menuButton.addAction(UIAction { [weak self] _ in self?.onMenu?() }, for: .touchUpInside)
-        menuButton.accessibilityLabel = "Tools"
-        menuButton.accessibilityHint = "Touch and hold to proofread"
         menuButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(menuHeld(_:))))
         backCircle.isUserInteractionEnabled = false
         backChevron.contentMode = .center
@@ -143,7 +141,7 @@ final class SuggestionStrip: UIView {
     func apply(theme: KeyboardTheme) {
         let changed = theme.stripText != self.theme.stripText || theme.isNative != self.theme.isNative
         self.theme = theme
-        // Colors are baked into the shown buttons; rebuild them next time, but only if they changed.
+        // Colors are baked into the shown buttons; rebuild them, but only if they changed.
         if changed {
             lastSignature = ""
             if !fingerOnSuggestion {
@@ -159,6 +157,8 @@ final class SuggestionStrip: UIView {
     }
 
     private func updateMenuIcon() {
+        menuButton.accessibilityLabel = menuExpanded ? "Back" : "Tools"
+        menuButton.accessibilityHint = menuExpanded ? nil : "Touch and hold to proofread"
         if menuExpanded {
             // The circle draws its own centred ‹; the button stays as the (larger) touch area.
             menuButton.setImage(nil, for: .normal)

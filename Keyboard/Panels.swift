@@ -78,7 +78,8 @@ final class PanelHeader: UIView {
     let accessoryContainer = UIStackView()
     private let onBack: () -> Void
 
-    init(title: String, theme: KeyboardTheme, onBack: @escaping () -> Void) {
+    /// `centered` puts the title in the middle, like the Tools menu; for headers without controls on the right.
+    init(title: String, theme: KeyboardTheme, centered: Bool = false, onBack: @escaping () -> Void) {
         self.onBack = onBack
         super.init(frame: .zero)
         // A solid round button in the key color. (Glass looked different on devices than in the simulator:
@@ -100,7 +101,17 @@ final class PanelHeader: UIView {
         titleLabel.textColor = theme.stripText
         accessoryContainer.spacing = 8
         accessoryContainer.alignment = .center
-        let stack = UIStackView(arrangedSubviews: [backButton, titleLabel, UIView(), accessoryContainer])
+        let stack = UIStackView(arrangedSubviews: centered ? [backButton, UIView()]
+                                    : [backButton, titleLabel, UIView(), accessoryContainer])
+        if centered {
+            // Same look as the Tools title.
+            titleLabel.font = .systemFont(ofSize: 15, weight: .medium)
+            titleLabel.textColor = theme.stripText.withAlphaComponent(0.8)
+            titleLabel.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(titleLabel)
+            NSLayoutConstraint.activate([titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+                                         titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        }
         stack.spacing = 10
         stack.alignment = .center
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -174,6 +185,12 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     private var tonePopup: UIView?
     private var deleteTimer: Timer?
 
+    /// Closing the panel with delete still held must not leave it deleting.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil { deleteTimer?.invalidate() }
+    }
+
     static let recentKey = "recentEmoji"
     static let toneKey = "emojiTones"
 
@@ -205,7 +222,9 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             let kaomoji = self?.mode == .kaomoji
             self?.categoryBar.alpha = kaomoji ? 0 : 1
             self?.categoryBar.isUserInteractionEnabled = !kaomoji
-            self?.collection.setContentOffset(.zero, animated: false)
+            let inset = kaomoji ? .zero : Self.emojiInset
+            self?.collection.contentInset = inset
+            self?.collection.setContentOffset(CGPoint(x: -inset.left, y: 0), animated: false)
         }, for: .valueChanged)
         segment.widthAnchor.constraint(equalToConstant: 100).isActive = true
         let top = UIStackView(arrangedSubviews: [search, segment])
@@ -254,6 +273,12 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         let bottom = UIStackView(arrangedSubviews: [abc, categoryBar, delete])
         bottom.alignment = .fill
 
+        // The grid scrolls edge to edge, so emoji slide off the screen instead of being cut just before it.
+        for row in [top, bottom] {
+            row.isLayoutMarginsRelativeArrangement = true
+            row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6)
+        }
+        collection.contentInset = Self.emojiInset
         let stack = UIStackView(arrangedSubviews: [top, collection, bottom])
         stack.axis = .vertical
         stack.spacing = 4
@@ -262,8 +287,8 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         NSLayoutConstraint.activate([
             top.heightAnchor.constraint(equalToConstant: 40),
             bottom.heightAnchor.constraint(equalToConstant: 40),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
         ])
@@ -271,6 +296,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private static let emojiInset = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
     /// Height of the small category label above each emoji section.
     private static let headerHeight: CGFloat = 22
 
@@ -323,7 +349,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             group.interItemSpacing = .fixed(6)
             let section = NSCollectionLayoutSection(group: group)
             section.interGroupSpacing = 6
-            section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 8, trailing: 6)
+            section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 8, trailing: 12)
             let header = NSCollectionLayoutBoundarySupplementaryItem(
                 layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(24)),
                 elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)
@@ -346,8 +372,9 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
                 guard let self, self.collection.numberOfSections > i, self.collection.numberOfItems(inSection: i) > 0,
                       let first = self.collection.layoutAttributesForItem(at: IndexPath(item: 0, section: i)) else { return }
                 // Jump so the category starts at the left edge (or as far as the grid scrolls).
-                let maxX = max(0, self.collection.contentSize.width - self.collection.bounds.width)
-                self.collection.contentOffset.x = min(maxX, max(0, first.frame.minX))
+                let inset = Self.emojiInset.left
+                let maxX = max(-inset, self.collection.contentSize.width - self.collection.bounds.width + inset)
+                self.collection.contentOffset.x = min(maxX, first.frame.minX - inset)
             }, for: .touchUpInside)
             categoryBar.addArrangedSubview(b)
             categoryButtons.append(b)
@@ -382,7 +409,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     /// The Recent section: recent picks first, then popular emoji, so it is always at least two columns wide
     /// (like iOS's Frequently Used) and its label never runs into the next section's.
-    private static var recentFilled: [String] {
+    static var recentFilled: [String] {
         var items = recentOrDefault
         let defaults = ["😂", "❤️", "👍", "😊", "🙏", "😭", "🥰", "🔥", "😍", "🎉", "😅", "👏"]
         for e in defaults where items.count < 10 && !items.contains(e) { items.append(e) }
@@ -569,6 +596,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
     private var collection: UICollectionView!
     private let empty = UILabel()
     private let theme: KeyboardTheme
+    private var isEnabled = false
 
     init(theme: KeyboardTheme, hasFullAccess: Bool, enabled: Bool) {
         self.theme = theme
@@ -583,9 +611,10 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
             if toggle?.isOn == false { ClipboardStore.save(ClipboardStore.load().filter(\.pinned)) }
             self?.reload(enabled: toggle?.isOn ?? false, hasFullAccess: hasFullAccess)
         }, for: .valueChanged)
+        toggle.accessibilityLabel = "Save copied items"
         deleteAllButton = makeDeleteAllButton(theme: theme)
         header.accessoryContainer.addArrangedSubview(deleteAllButton)
-        header.accessoryContainer.addArrangedSubview(retentionButton(theme: theme))
+        header.accessoryContainer.addArrangedSubview(retentionButton(theme: theme, hasFullAccess: hasFullAccess))
         header.accessoryContainer.addArrangedSubview(toggle)
 
         let layout = UICollectionViewCompositionalLayout { _, _ in
@@ -655,7 +684,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     /// "Keep: 7 days" pull-down; unpinned items older than this are removed.
-    private func retentionButton(theme: KeyboardTheme) -> UIButton {
+    private func retentionButton(theme: KeyboardTheme, hasFullAccess: Bool) -> UIButton {
         let options: [(String, Int)] = [("1 hour", 1), ("1 day", 24), ("7 days", 168), ("30 days", 720), ("Forever", 0)]
         let current = AppGroup.defaults.object(forKey: SettingKey.clipboardRetention) as? Int ?? 168
         var config = Glass.button()
@@ -667,17 +696,19 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
         config.baseForegroundColor = theme.stripText
         let button = UIButton(configuration: config)
         button.showsMenuAsPrimaryAction = true
-        button.menu = UIMenu(title: "Keep unpinned items", children: options.map { title, hours in
+        // Single selection, so the checkmark moves to the option just picked.
+        button.menu = UIMenu(title: "Keep unpinned items", options: .singleSelection, children: options.map { title, hours in
             UIAction(title: title, state: hours == current ? .on : .off) { [weak self, weak button] _ in
                 KeyboardSettings.set(hours, for: SettingKey.clipboardRetention)
                 button?.configuration?.title = "Keep: " + title
-                if let self { self.reload(enabled: true, hasFullAccess: true) }
+                if let self { self.reload(enabled: self.isEnabled, hasFullAccess: hasFullAccess) }
             }
         })
         return button
     }
 
     func reload(enabled: Bool, hasFullAccess: Bool) {
+        isEnabled = enabled
         items = enabled && hasFullAccess ? ClipboardStore.load() : []
         items.sort { ($0.pinned ? 1 : 0, $0.date.timeIntervalSince1970) > ($1.pinned ? 1 : 0, $1.date.timeIntervalSince1970) }
         collection.reloadData()
@@ -688,11 +719,12 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
         } else {
             let keep: String
             if let r = ClipboardStore.retention {
-                keep = r >= 86400 ? "\(Int(r / 86400)) days" : "\(Int(r / 3600)) hours"
+                let (n, unit) = r >= 86400 ? (Int(r / 86400), "day") : (Int(r / 3600), "hour")
+                keep = "for \(n) \(unit)\(n == 1 ? "" : "s")"
             } else {
                 keep = "until you delete them"
             }
-            empty.text = "Anything you copy is saved here. Unpinned items are kept for \(keep)."
+            empty.text = "Anything you copy is saved here. Unpinned items are kept \(keep)."
         }
         empty.isHidden = !items.isEmpty
         deleteAllButton.isHidden = items.isEmpty
@@ -743,6 +775,7 @@ final class ClipboardPanel: UIView, UICollectionViewDataSource, UICollectionView
             label.font = .systemFont(ofSize: 14)
             more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13)), for: .normal)
             more.showsMenuAsPrimaryAction = true
+            more.accessibilityLabel = "Pin or delete"
             pin.contentMode = .scaleAspectFit
             thumbnail.contentMode = .scaleAspectFill
             thumbnail.clipsToBounds = true
@@ -804,6 +837,12 @@ final class TextEditPanel: UIView {
     var onFeedback: ((EditAction) -> Void)?
     var onBack: (() -> Void)?
     private var repeatTimer: Timer?
+
+    /// Closing the panel with a button still held must not leave it repeating.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil { repeatTimer?.invalidate() }
+    }
     private var header: PanelHeader!
     private var selectAllButton: UIButton!
     private let theme: KeyboardTheme
@@ -830,9 +869,10 @@ final class TextEditPanel: UIView {
     init(theme: KeyboardTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        let header = PanelHeader(title: "Text editing", theme: theme) { [weak self] in self?.onBack?() }
+        let header = PanelHeader(title: "Text editing", theme: theme, centered: true) { [weak self] in self?.onBack?() }
         self.header = header
-        func button(_ symbol: String, _ title: String?, _ action: EditAction, repeats: Bool = false) -> UIButton {
+        func button(_ symbol: String, _ title: String, _ action: EditAction, repeats: Bool = false,
+                    voiceOver: String? = nil) -> UIButton {
             var c = UIButton.Configuration.filled()
             c.image = Glass.symbol(symbol, size: 17)
             c.title = title
@@ -847,7 +887,7 @@ final class TextEditPanel: UIView {
             }
             let b = UIButton(configuration: c)
             b.ownsTouchFeedback = true   // Its own feedback ticks on every auto-repeat step too.
-            b.accessibilityLabel = title ?? symbol
+            b.accessibilityLabel = voiceOver ?? title
             b.addAction(UIAction { [weak self] _ in
                 self?.onFeedback?(action)
                 self?.onAction?(action)
@@ -872,10 +912,10 @@ final class TextEditPanel: UIView {
         let selectAll = button("selection.pin.in.out", "Select all", .selectAll)
         self.selectAllButton = selectAll
         let grid = UIStackView(arrangedSubviews: [
-            row([button("arrow.left.to.line", "Line start", .lineStart), button("chevron.left", nil, .left, repeats: true),
-                 button("chevron.right", nil, .right, repeats: true), button("arrow.right.to.line", "Line end", .lineEnd)]),
-            row([button("chevron.left.2", "Word", .wordLeft, repeats: true), selectAll,
-                 button("delete.left.fill", "Delete word", .deleteWord, repeats: true), button("chevron.right.2", "Word", .wordRight, repeats: true)]),
+            row([button("arrow.left.to.line", "Line start", .lineStart), button("chevron.left", "Left", .left, repeats: true),
+                 button("chevron.right", "Right", .right, repeats: true), button("arrow.right.to.line", "Line end", .lineEnd)]),
+            row([button("chevron.left.2", "Word", .wordLeft, repeats: true, voiceOver: "Previous word"), selectAll,
+                 button("delete.left.fill", "Delete word", .deleteWord, repeats: true), button("chevron.right.2", "Word", .wordRight, repeats: true, voiceOver: "Next word")]),
             row([button("scissors", "Cut", .cut), button("doc.on.doc", "Copy", .copy),
                  button("doc.on.clipboard", "Paste", .paste), button("delete.left", "Delete", .delete, repeats: true)]),
         ])
@@ -910,6 +950,8 @@ enum MenuTile: CaseIterable {
 final class MenuPanel: UIView {
     var onTile: ((MenuTile) -> Void)?
     private var tileViews: [UIView] = []
+    private let grid = UIStackView()
+    private var perRow = 0
     private var animatedIn = false
 
     override func didMoveToWindow() {
@@ -972,26 +1014,14 @@ final class MenuPanel: UIView {
             label.textAlignment = .center
             label.adjustsFontSizeToFitWidth = true
             label.minimumScaleFactor = 0.8
-            let stack = UIStackView(arrangedSubviews: [b, label])
+            label.isAccessibilityElement = false   // The button already says it.
+            let stack = MenuTileView(button: b, label: label)
             stack.axis = .vertical
             stack.alignment = .center
             stack.spacing = 3
             return stack
         }
-        let tiles = MenuTile.allCases.filter { $0 != .selectAll || settings.selectAllShortcut }.map(tile)
-        tileViews = tiles
-        let perRow = 6
-        let rows = stride(from: 0, to: tiles.count, by: perRow).map { i -> UIStackView in
-            var views = Array(tiles[i..<min(i + perRow, tiles.count)])
-            while views.count < perRow { views.append(UIView()) }
-            let s = UIStackView(arrangedSubviews: views)
-            s.distribution = .fillEqually
-            s.alignment = .top
-            return s
-        }
-        var sections: [UIView] = []
-        sections += rows
-        let grid = UIStackView(arrangedSubviews: sections)
+        tileViews = MenuTile.allCases.filter { $0 != .selectAll || settings.selectAllShortcut }.map(tile)
         grid.axis = .vertical
         grid.alignment = .fill
         grid.spacing = 8
@@ -1004,6 +1034,9 @@ final class MenuPanel: UIView {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(grid)
         addSubview(scroll)
+        // Otherwise no taller than it needs to be. Weaker than the rows' own heights, so it never stretches them.
+        let fits = scroll.contentLayoutGuide.heightAnchor.constraint(equalTo: grid.heightAnchor, constant: 16)
+        fits.priority = .fittingSizeLevel
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -1011,16 +1044,53 @@ final class MenuPanel: UIView {
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             grid.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 8),
             grid.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -8),
-            grid.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
-            grid.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -8),
+            // The content is at least as tall as the panel, and the grid sits in its middle: centred when it
+            // fits, scrolling when it doesn't.
+            grid.topAnchor.constraint(greaterThanOrEqualTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            grid.centerYAnchor.constraint(equalTo: scroll.contentLayoutGuide.centerYAnchor),
+            scroll.contentLayoutGuide.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor),
+            fits,
         ])
-        // Centre the grid when it fits.
-        let center = grid.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor)
-        center.priority = .defaultLow
-        center.isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Six across in portrait. Landscape is wide but short: eight across makes two rows that fit without
+    /// cutting off the labels of a third.
+    override func layoutSubviews() {
+        let wanted = bounds.width > 560 ? 8 : 6
+        if wanted != perRow {
+            perRow = wanted
+            grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for i in stride(from: 0, to: tileViews.count, by: perRow) {
+                var views = Array(tileViews[i..<min(i + perRow, tileViews.count)])
+                while views.count < perRow { views.append(UIView()) }
+                let row = UIStackView(arrangedSubviews: views)
+                row.distribution = .fillEqually
+                row.alignment = .top
+                grid.addArrangedSubview(row)
+            }
+        }
+        super.layoutSubviews()
+    }
+}
+
+/// A round button over its label. Touches on the label and around the circle press the button too.
+private final class MenuTileView: UIStackView {
+    private let button: UIButton
+
+    init(button: UIButton, label: UILabel) {
+        self.button = button
+        super.init(frame: .zero)
+        addArrangedSubview(button)
+        addArrangedSubview(label)
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        bounds.contains(point) && isUserInteractionEnabled && !isHidden ? button : nil
+    }
 }
 
 // MARK: - Themes
@@ -1068,7 +1138,7 @@ final class ProofreadPanel: UIView {
         // Clear of the keyboard's rounded corner, where touches often don't register (same as PanelHeader).
         let backButton = RoundPanelButton(symbol: "chevron.backward", label: "Back", theme: theme) { [weak self] in self?.onBack?() }
 
-        let taskScroll = PanelScrollView()
+        let taskScroll = FadingScrollView()
         taskScroll.showsHorizontalScrollIndicator = false
         taskScroll.prepareForKeyboard()
         taskBar.spacing = 6

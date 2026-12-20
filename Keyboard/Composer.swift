@@ -79,6 +79,7 @@ final class ComposeBar: UIView {
     /// A real text field, so it behaves like any iOS text box; Flux's keys type into it.
     let field: KeyboardTextField
     private let writeButton: UIButton
+    private let pill = UIView()
     private let theme: KeyboardTheme
 
     init(theme: KeyboardTheme) {
@@ -98,7 +99,6 @@ final class ComposeBar: UIView {
 
         let closeButton = RoundPanelButton(symbol: "xmark", label: "Close", theme: theme) { [weak self] in self?.onClose?() }
 
-        let pill = UIView()
         pill.backgroundColor = theme.key
         pill.layer.cornerRadius = 18
         pill.layer.cornerCurve = .continuous
@@ -137,6 +137,17 @@ final class ComposeBar: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Layer colors don't follow light/dark by themselves.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        pill.layer.borderColor = theme.accent.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        setNeedsLayout()
+    }
 
     /// Puts the field in charge of typing (it shows the caret and gets the edit menu).
     func focus() { field.becomeFirstResponder() }
@@ -237,11 +248,10 @@ final class ComposePanel: UIView {
         insertButton.addAction(UIAction { [weak self] _ in self?.onInsert?() }, for: .touchUpInside)
         retryButton.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .touchUpInside)
 
-        var back = UIButton.Configuration.plain()
-        back.image = Glass.symbol("chevron.backward", size: 17, weight: .semibold)
-        back.baseForegroundColor = theme.stripText
-        let backButton = UIButton(configuration: back, primaryAction: UIAction { [weak self] _ in self?.onEditPrompt?() })
-        backButton.accessibilityLabel = "Edit request"
+        // Same round button, in the same spot, as every other panel.
+        let backButton = RoundPanelButton(symbol: "chevron.backward", label: "Edit request", theme: theme) { [weak self] in
+            self?.onEditPrompt?()
+        }
 
         // The request, tappable to edit it.
         var promptConfig = UIButton.Configuration.plain()
@@ -289,10 +299,8 @@ final class ComposePanel: UIView {
             addSubview(v)
         }
         NSLayoutConstraint.activate([
-            backButton.widthAnchor.constraint(equalToConstant: 44),
-            backButton.heightAnchor.constraint(equalToConstant: 44),
             header.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            header.leadingAnchor.constraint(equalTo: leadingAnchor),
+            header.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             header.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             header.heightAnchor.constraint(equalToConstant: 44),
             textView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),

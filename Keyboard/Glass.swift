@@ -45,6 +45,37 @@ final class PanelScrollView: UIScrollView {
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 }
 
+/// A sideways scroller whose content fades out at the left edge once scrolled, for a row that starts beside
+/// another button (a hard cut there looked broken).
+final class FadingScrollView: UIScrollView {
+    private let fade = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        prepareForKeyboard()
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        layer.mask = fade
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        // Grows in over the first points scrolled, so nothing is faded at rest.
+        let edge = UIColor(white: 0, alpha: 1 - min(1, max(0, contentOffset.x / 12)))
+        fade.colors = [edge.cgColor, UIColor.black.cgColor, UIColor.black.cgColor]
+        fade.locations = [0, NSNumber(value: Double(16 / bounds.width)), 1]
+        CATransaction.commit()
+    }
+}
+
 extension UIScrollView {
     /// Scroll views inside the keyboard:
     /// - Buttons react to a touch at once. By default a scroll view holds touches back for 150 ms to see

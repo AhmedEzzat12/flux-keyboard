@@ -67,6 +67,22 @@ struct KeyboardTheme {
         }
     }
 
+    /// The same theme with colors that follow the light/dark style of the view they're used in, so an open
+    /// panel recolors itself (keeping its results, scroll position…) when that changes.
+    static func adaptive(_ id: ThemeID, dark: Bool) -> KeyboardTheme {
+        let light = resolve(id, dark: false), night = resolve(id, dark: true)
+        guard light.isDark != night.isDark else { return light }
+        var theme = dark ? night : light
+        let colors: [WritableKeyPath<KeyboardTheme, UIColor>] = [
+            \.background, \.key, \.specialKey, \.keyPressed, \.specialKeyPressed, \.keyText, \.specialKeyText,
+            \.accent, \.accentText, \.hintText, \.popup, \.stripText,
+        ]
+        for color in colors {
+            theme[keyPath: color] = UIColor { $0.userInterfaceStyle == .dark ? night[keyPath: color] : light[keyPath: color] }
+        }
+        return theme
+    }
+
     // Measured from the iOS 26+ system keyboard: every key is the same color, no shadow.
     static let glassLight = KeyboardTheme(
         background: .clear, key: .white, specialKey: .white,
