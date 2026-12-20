@@ -39,6 +39,7 @@
 		7271D280418E7316FCF0E932 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DB920FF3EB062CE1D75EA2 /* Composer.swift */; };
 		7461A360269112BC7F684762 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A73263683E0BA8296E9948 /* KeyboardViewController.swift */; };
 		74BB8D873ACC31C869E9FCA7 /* Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C20EBDF5A83A09E87DB25FF /* Panels.swift */; };
+		776E115C03C189DCAD4E84B2 /* AutocorrectQualityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD44714CF8F440A86A689CE /* AutocorrectQualityTests.swift */; };
 		7A18B6871ED75F3B319DD89C /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DB920FF3EB062CE1D75EA2 /* Composer.swift */; };
 		7CD60F81215BEDA0A228E313 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 58611C13CD661599413DB517 /* Assets.xcassets */; };
 		8326FD627C4B4F94696A1685 /* LexiconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7099C9B99A85E99EA666610 /* LexiconTests.swift */; };
@@ -128,6 +129,7 @@
 		7A504DDCA92A0811E06A1F96 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
 		88DD4752D398735A87D6EB04 /* KeyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyView.swift; sourceTree = "<group>"; };
 		94FA35B44827847561B9898F /* SettingsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSync.swift; sourceTree = "<group>"; };
+		9AD44714CF8F440A86A689CE /* AutocorrectQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocorrectQualityTests.swift; sourceTree = "<group>"; };
 		9C20EBDF5A83A09E87DB25FF /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
 		A23765392CC6FC47F92AD1FC /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A84A997E3D4AE7D2F6C57EB4 /* FluxKeyboardTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FluxKeyboardTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -179,6 +181,7 @@
 		255E3E4A5C0BF383A3D8D1FB /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				9AD44714CF8F440A86A689CE /* AutocorrectQualityTests.swift */,
 				28FD0DC08FFEA7AB22098720 /* ClipboardStoreTests.swift */,
 				C0F13CAE80913D11E47C5F7A /* DocumentTextTests.swift */,
 				EE74BCC700FFA65A08650498 /* GlideTests.swift */,
@@ -409,6 +412,7 @@
 				BA732CA14DD05001238167AE /* ArabicData.swift in Sources */,
 				0D895091B285F1DA88E99451 /* AutoFillStore.swift in Sources */,
 				C98E7BFB1FB4F81F3899CB50 /* AutoFillSuggester.swift in Sources */,
+				776E115C03C189DCAD4E84B2 /* AutocorrectQualityTests.swift in Sources */,
 				6222A1620FD59014C705C064 /* Bigrams.swift in Sources */,
 				C7369CE590D524B198516A09 /* CardStore.swift in Sources */,
 				947C3ADBBFBA87867607B5EF /* ClipboardStoreTests.swift in Sources */,

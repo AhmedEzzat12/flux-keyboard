@@ -77,6 +77,22 @@ final class Lexicon {
         return Self.beforeLets.contains(previous.lowercased())
     }
 
+    /// Everyday online words the system dictionary doesn't have.
+    private static let casual: Set<String> = ["ngl", "gg", "fyi", "irl", "tldr", "fomo", "imo", "imho", "ikr"]
+
+    private static let brands = ["github": "GitHub", "chatgpt": "ChatGPT", "youtube": "YouTube", "whatsapp": "WhatsApp",
+                                 "tiktok": "TikTok", "linkedin": "LinkedIn", "paypal": "PayPal", "iphone": "iPhone",
+                                 "ipad": "iPad", "macbook": "MacBook", "airpods": "AirPods", "facetime": "FaceTime"]
+
+    /// The capitalised form of a name typed in lowercase ("cairo" -> "Cairo"): the dictionary only knows it
+    /// with a capital. Ignores learning, which stores words in lowercase.
+    private func properName(for typed: String) -> String? {
+        guard language == .english, checkerAvailable, typed.count >= 3, rank[typed] == nil, !Self.casual.contains(typed),
+              typed.allSatisfy({ $0.isLetter && $0.isLowercase }), !Self.forcedContractions.contains(typed) else { return nil }
+        let name = typed.prefix(1).uppercased() + typed.dropFirst()
+        return !dictionaryKnows(typed) && dictionaryKnows(name) ? name : nil
+    }
+
     /// Codes, acronyms and names aren't misspellings: "h2o", "NASA", "iPhone", "McDonald".
     static func looksDeliberate(_ word: String) -> Bool {
         word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase)
@@ -203,12 +219,17 @@ final class Lexicon {
     func isKnown(_ word: String) -> Bool {
         loadIfNeeded()
         let lower = word.lowercased()
-        if rank[lower] != nil || supplementaryWords.contains(lower) { return true }
+        if rank[lower] != nil || supplementaryWords.contains(lower) || Self.casual.contains(lower) { return true }
         if (learned.unigrams[lower] ?? 0) >= 2 { return true }
         if personal.contains(where: { $0.word.lowercased() == lower }) { return true }
         if language == .english && lower != "lets" && Self.forcedContractions.contains(lower) { return false }
         // Without a system dictionary we can't tell; treat unknown words as fine so we don't over-correct.
         guard checkerAvailable else { return true }
+        return dictionaryKnows(word)
+    }
+
+    /// Apple's spell checker alone, ignoring anything learned.
+    private func dictionaryKnows(_ word: String) -> Bool {
         if let cached = knownCache[word] { return cached }
         let range = NSRange(location: 0, length: (word as NSString).length)
         let miss = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false,
@@ -236,7 +257,7 @@ final class Lexicon {
         if let cached = guessCache[lower] { return cached }
         let range = NSRange(location: 0, length: (lower as NSString).length)
         let list = (checker.guesses(forWordRange: range, in: lower, language: language.checkerLanguage) ?? [])
-            .filter { !$0.contains(" ") }.prefix(4)
+            .filter { $0.allSatisfy { $0.isLetter || $0 == "'" } && !$0.hasSuffix("'s") }.prefix(4)
         Self.remember(Array(list), for: lower, in: &guessCache)
         return Array(list)
     }
@@ -316,20 +337,28 @@ final class Lexicon {
             autocorrect = matchCase(fixed, to: typed)
         } else if language == .english && lower == "i" {
             autocorrect = "I"
-        } else if !known, lower.count >= 2, !Self.looksDeliberate(typed), let best = ranking.first {
-            // The best candidate overall wins, whether it is a spelling fix or a completion.
-            let bestLower = best.lowercased()
-            let allowed: Bool
-            if bestLower.hasPrefix(lower) {
-                allowed = bestLower.count - lower.count <= 3
-            } else {
-                let cost = corrections.first { $0.0.lowercased() == bestLower }?.2 ?? 9
-                allowed = cost <= (lower.count <= 3 ? 1.0 : 2.0)
+        } else if language == .english, let brand = Self.brands[lower], !Self.looksDeliberate(typed) {
+            autocorrect = brand
+        } else if let name = properName(for: typed), !corrections.contains(where: { $0.2 <= 0.6 && rank[$0.0.lowercased()] != nil }) {
+            autocorrect = name
+        } else if !known, lower.count >= 2, !Self.looksDeliberate(typed) {
+            // The best candidate that is close enough wins, whether it is a spelling fix or a completion.
+            let best = ranking.prefix(4).first { candidate in
+                let word = candidate.lowercased()
+                if word.hasPrefix(lower) {
+                    // Finishing a word on space is a bigger guess than fixing one, most of all for short words.
+                    return lower.count >= 5 ? word.count - lower.count <= 3 : word.count - lower.count <= 2 && rank[word] != nil
+                }
+                // Short words are one edit from many others, and people rarely miss the first letter:
+                // without a close match, keep what was typed ("omar", not "okay").
+                let limit = word.first != lower.first ? 0.6 : (lower.count <= 5 ? 1.0 : (lower.count <= 8 ? 1.6 : 2.0))
+                return (corrections.first { $0.0.lowercased() == word }?.2 ?? 9) <= limit
             }
-            if allowed { autocorrect = matchCase(best, to: typed) }
+            if let best { autocorrect = matchCase(best, to: typed) }
         }
 
-        var candidates = ranking.prefix(6).map { matchCase($0, to: typed) }
+        // Learned names are stored in lowercase; show them with their capital.
+        var candidates = ranking.prefix(6).map { matchCase(properName(for: $0) ?? $0, to: typed) }
         if let auto = autocorrect {
             candidates.removeAll { $0 == auto }
             candidates.insert(auto, at: 0)
@@ -489,6 +518,8 @@ extension Array {
 
 /// Key adjacency for typo-aware edit distance, built from the language's letter rows.
 struct Proximity {
+    /// A skipped letter: the most common slip in fast typing after hitting a neighbouring key.
+    private let missingCost = 0.7
     private let positions: [Character: CGPoint]
     /// Bit mask of the lookalike groups each letter belongs to.
     private let lookalikeMask: [Character: Int]
@@ -543,7 +574,10 @@ struct Proximity {
             cur[0] = Double(i)
             var rowMin = cur[0]
             for j in 1...t.count {
-                var v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + substitutionCost(s[i - 1], t[j - 1]))
+                // A letter doubled by mistake, or a double typed once, is a smaller slip than a wrong letter.
+                let extra = i > 1 && s[i - 1] == s[i - 2] ? 0.45 : 1
+                let missing = j > 1 && t[j - 1] == t[j - 2] ? 0.45 : (j > 1 ? missingCost : 1)
+                var v = min(prev[j] + extra, cur[j - 1] + missing, prev[j - 1] + substitutionCost(s[i - 1], t[j - 1]))
                 if i > 1, j > 1, s[i - 1] == t[j - 2], s[i - 2] == t[j - 1] { v = min(v, prev2[j - 2] + 0.6) }
                 cur[j] = v
                 rowMin = min(rowMin, v)
