@@ -364,7 +364,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         themeIsDark = isDark
         // Native: keep the system glass backdrop, tinted so busy content behind doesn't show through.
         // The iOS glass theme draws no background: the system keyboard glass shows through.
-        root.backgroundColor = theme.isNative ? .clear : theme.background
+        // Not fully clear, though: iOS doesn't deliver touches on completely transparent parts of a keyboard, so
+        // taps between two keys, or just beside a button's icon, were lost. This much can't be seen.
+        root.backgroundColor = theme.isNative ? UIColor(white: theme.isDark ? 0 : 1, alpha: 0.01) : theme.background
         strip.semanticContentAttribute = language.isRTL ? .forceRightToLeft : .forceLeftToRight
         strip.apply(theme: theme)
         keyboardView.update(theme: theme)
@@ -452,6 +454,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             b.tintColor = theme.stripText
             b.accessibilityLabel = label
             b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+            // The whole width of the column, not just the icon.
+            b.widthAnchor.constraint(equalToConstant: 56).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 56).isActive = true
             return b
         }
         oneHandedColumn.addArrangedSubview(button("arrow.up.left.and.arrow.down.right", "Full width") { [weak self] in
