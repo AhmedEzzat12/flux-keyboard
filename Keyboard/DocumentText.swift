@@ -37,8 +37,14 @@ enum DocumentText {
             proxy.adjustTextPosition(byCharacterOffset: -offset(of: before))
             await settleAfterEdit()
             // After moving back, the text right after the cursor must be what we just read.
-            let after = proxy.documentContextAfterInput ?? ""
-            if !after.hasPrefix(String(before.prefix(12))) {
+            // Busy apps can take longer to report it; wait a little more before giving up on the walk.
+            let expected = String(before.prefix(12))
+            var arrived = (proxy.documentContextAfterInput ?? "").hasPrefix(expected)
+            for _ in 0..<3 where !arrived {
+                await settleAfterEdit()
+                arrived = (proxy.documentContextAfterInput ?? "").hasPrefix(expected)
+            }
+            if !arrived {
                 complete = false
                 break
             }
